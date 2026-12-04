@@ -1,6 +1,6 @@
 # hardaudit
 
-![tests](../../actions/workflows/tests.yml/badge.svg)
+![tests](https://github.com/cleminho667/HardAudit/actions/workflows/tests.yml/badge.svg)
 
 Audit de durcissement **en lecture seule** pour Linux et Windows : 44 contrôles,
 un score sur 100, et un rapport d'audit avec plan d'action priorisé.
