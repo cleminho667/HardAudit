@@ -7,10 +7,10 @@ import json
 import platform
 import socket
 import sys
-from datetime import date
+from datetime import datetime
 from pathlib import Path
 
-from . import __version__, linux, profiles, remediation, windows
+from . import __version__, history, linux, profiles, remediation, windows
 from .core import FAIL, Spec, compare, run_checks
 from .report import (catalog_markdown, catalog_text, comparison_text, explain,
                      to_html, to_json, to_markdown, to_sarif, to_text)
@@ -50,6 +50,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-v", "--verbose", action="store_true", help="expliquer chaque écart dans le terminal")
     p.add_argument("--compare", type=Path, metavar="AUDIT.json",
                    help="comparer avec un audit précédent enregistré en JSON")
+    p.add_argument("--historique", action="store_true",
+                   help="afficher l'évolution du score des audits précédents (même machine, même profil) "
+                        "sans lancer d'audit")
+    p.add_argument("--sans-historique", action="store_true",
+                   help="ne pas enregistrer cet audit dans l'historique ni le comparer au précédent")
+    p.add_argument("--historique-dossier", type=Path, metavar="DOSSIER",
+                   help=f"dossier de l'historique (défaut : {history.default_dir()}, ou variable {history.ENV})")
     p.add_argument("--min-score", type=int, metavar="N",
                    help="code de sortie 1 si le score est sous N (au lieu de : au moindre échec)")
     p.add_argument("--root", default="/", help="Linux : racine à auditer (disque monté, tests)")
@@ -98,6 +105,16 @@ def main(argv: list[str] | None = None) -> int:
         print(catalog_text(catalogs[system], profile))
         return 0
 
+    hist_dir = args.historique_dossier or history.default_dir()
+    hostname = socket.gethostname()
+    if args.historique:
+        past = history.points(history.load(hist_dir, hostname, profile.name))
+        if not past:
+            print(f"Aucun audit enregistré pour {hostname} en profil {profile.name} dans {hist_dir}.")
+            return 0
+        print(history.evolution_text(past, profile.label, current=False).lstrip("\n"))
+        return 0
+
     old = None
     if args.compare:
         try:
@@ -119,17 +136,27 @@ def main(argv: list[str] | None = None) -> int:
     else:
         checks, workers = linux.checks(args.root), 1
 
+    now = datetime.now()
     report = run_checks(profiles.apply(checks, profile), system=f"{system} {platform.release()}",
-                        hostname=socket.gethostname(), date=date.today().isoformat(), workers=workers,
+                        hostname=hostname, date=now.date().isoformat(), workers=workers,
                         profile=profile.name)
+
+    # Historique : seulement pour un audit de cette machine (--root vise un autre disque).
+    use_history = not args.sans_historique and Path(args.root) == Path("/")
+    past = history.load(hist_dir, hostname, profile.name) if use_history else []
+    brief = old is None and bool(past)
+    if brief:
+        old = past[-1]   # sans --compare, on compare au dernier audit enregistré, en ne montrant que les changements
     cmp = compare(old, report) if old is not None else None
+    evolution = history.points(past) + [history.current_point(report, now)] if past else []
 
     if fmt == "text":
-        text = to_text(report, verbose=args.verbose) + (comparison_text(cmp) if cmp else "")
+        text = (to_text(report, verbose=args.verbose) + (comparison_text(cmp, brief) if cmp else "")
+                + history.evolution_text(evolution, profile.label))
     elif fmt == "html":
-        text = to_html(report, cmp)
+        text = to_html(report, cmp, evolution)
     elif fmt == "md":
-        text = to_markdown(report)
+        text = to_markdown(report, evolution)
     elif fmt == "sarif":
         text = to_sarif(report)
     elif fmt in SCRIPT_SYSTEM:
@@ -142,9 +169,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{'Script de correction' if fmt in SCRIPT_SYSTEM else 'Rapport'} écrit dans {args.output} "
               f"(score {report.score}/100)")
         if cmp:
-            print(comparison_text(cmp).strip())
+            print(comparison_text(cmp, brief).strip())
+        if evolution:
+            print(history.evolution_text(evolution, profile.label).strip())
     else:
         print(text)
+
+    if use_history:
+        try:
+            saved = history.save(report, hist_dir, now)
+            print(f"Audit enregistré dans l'historique : {saved}", file=sys.stderr)
+        except OSError as exc:
+            print(f"Historique non enregistré ({exc}) ; l'audit lui-même est complet.", file=sys.stderr)
 
     if args.corrections:
         _write(args.corrections, remediation.for_report(report, script_kind)[0], script=True)

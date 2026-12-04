@@ -1,5 +1,23 @@
 # Journal des modifications
 
+## 0.7.0
+
+- **Historique des audits** : chaque audit de la machine est enregistré en JSON
+  (`%LOCALAPPDATA%\hardaudit\historique` sous Windows,
+  `~/.local/share/hardaudit/historique` sous Linux, ou `--historique-dossier`,
+  variable `HARDAUDIT_HISTORIQUE`). Seuls les audits de la même machine et du même
+  profil sont comparés.
+- **Comparaison automatique** au dernier audit enregistré quand `--compare` n'est
+  pas donné : score avant/après, contrôles corrigés, régressions (les points
+  toujours ouverts sont seulement comptés). La date de l'audit précédent est
+  affichée, aussi avec `--compare`.
+- **Évolution du score** : tableau dans le terminal et le Markdown, courbe SVG avec
+  tableau des audits dans le rapport HTML (survol : date, score, échecs).
+- `--historique` affiche l'évolution sans lancer d'audit ; `--sans-historique`
+  désactive tout ; un audit d'un autre disque (`--root`) n'est pas enregistré. Un
+  dossier d'historique illisible ou impossible à créer n'empêche jamais l'audit.
+- 224 tests ; les tests n'écrivent jamais dans le vrai dossier d'historique.
+
 ## 0.6.0
 
 - **Contrôles de persistance** (5 nouveaux, catégorie « Persistance ») : ce qui se

@@ -50,7 +50,8 @@ sans ça, certains contrôles ne peuvent pas lire leur valeur et sont marqués
 | Rapport d'audit en Markdown | `python -m hardaudit -o rapport.md` |
 | Enregistrer un audit pour plus tard | `python -m hardaudit -o avant.json` |
 | Préparer un script de correction à relire | `python -m hardaudit --corrections corrections.ps1` (Linux : `corrections.sh`) |
-| Mesurer les progrès après correction | `python -m hardaudit --compare avant.json` |
+| Mesurer les progrès après correction | automatique (historique), ou `python -m hardaudit --compare avant.json` |
+| Voir l'évolution du score | `python -m hardaudit --historique --profil perso` |
 | Comprendre un contrôle | `python -m hardaudit --explain WIN-NET-02` |
 | Adapter au type de machine | `python -m hardaudit --profil perso` (ou `serveur`) |
 | Export SARIF pour un outil de suivi | `python -m hardaudit -o audit.sarif` |
@@ -116,6 +117,37 @@ Ensuite, un nouvel audit mesure la progression. `--explain <REF>` et le guide de
 contrôles indiquent pour chaque contrôle si sa correction est prête ou à faire à la
 main. Exemples : [`docs/exemple-corrections-windows.ps1`](docs/exemple-corrections-windows.ps1)
 et [`docs/exemple-corrections.sh`](docs/exemple-corrections.sh).
+
+## Historique et évolution du score
+
+Chaque audit de la machine est gardé en JSON dans un dossier qui t'appartient
+(`%LOCALAPPDATA%\hardaudit\historique` sous Windows,
+`~/.local/share/hardaudit/historique` sous Linux). L'audit suivant s'y compare tout
+seul :
+
+```
+Évolution depuis l'audit précédent (03/12/2026 19:05) : 97 -> 99 (+2)
+Corrigés (1) :
+  - WIN-NET-04 : Résolution de noms LLMNR désactivée
+Historique du score (profil PC personnel, 4 audits, +11 points depuis le 01/12/2026) :
+  01/12/2026 18:10   88/100  ██████████████████    2 échec(s), 4 à surveiller
+  02/12/2026 20:45   93/100  ███████████████████   1 échec(s), 3 à surveiller
+  03/12/2026 19:05   97/100  ███████████████████   1 échec(s), 2 à surveiller
+  04/12/2026 21:30   99/100  ████████████████████  1 échec(s), 1 à surveiller  (cet audit)
+```
+
+Le rapport HTML trace la courbe du score, avec le tableau des audits (exemple :
+[`docs/exemple-rapport-windows-perso.html`](docs/exemple-rapport-windows-perso.html),
+historique simulé). Seuls les audits de la même machine et du même profil sont
+comparés, puisque les scores de deux profils ne se lisent pas sur la même échelle.
+
+- `--historique` affiche l'évolution sans lancer d'audit (avec le même `--profil`).
+- `--sans-historique` n'enregistre rien et ne compare pas.
+- `--historique-dossier DOSSIER` (ou la variable `HARDAUDIT_HISTORIQUE`) change le dossier.
+- Un audit d'un autre disque (`--root`) n'entre pas dans l'historique.
+
+Écrire dans ce dossier est la seule écriture de l'outil hors des fichiers que tu
+demandes ; le système audité n'est jamais modifié.
 
 ## Profils
 
@@ -201,9 +233,10 @@ hardaudit/
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
   persistence.py  contrôles de persistance (démarrage, tâches planifiées, services, cron, systemd)
+  history.py   historique des audits et évolution du score
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         214 tests
+tests/         224 tests
 ```
 
 Trois choix de conception :

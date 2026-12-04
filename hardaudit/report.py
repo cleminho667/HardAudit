@@ -74,15 +74,19 @@ def to_text(report: Report, verbose: bool = False) -> str:
     return "\n".join(lines)
 
 
-def comparison_text(cmp: Comparison) -> str:
+def comparison_text(cmp: Comparison, brief: bool = False) -> str:
+    """`brief` (comparaison automatique au dernier audit) : seulement ce qui a changé."""
     sign = "+" if cmp.delta > 0 else ""
-    lines = ["", f"Évolution depuis l'audit précédent : {cmp.old_score} -> {cmp.new_score} ({sign}{cmp.delta})"]
+    when = f" ({cmp.old_when})" if cmp.old_when else ""
+    lines = ["", f"Évolution depuis l'audit précédent{when} : {cmp.old_score} -> {cmp.new_score} ({sign}{cmp.delta})"]
     if cmp.old_profile != cmp.new_profile:
         lines.append(f"Profils différents ({cmp.old_profile} puis {cmp.new_profile}) : "
                      "les scores ne sont pas directement comparables.")
     for title, items in (("Corrigés", cmp.fixed), ("Régressions", cmp.regressed),
                          ("Toujours ouverts", cmp.still_open), ("Nouveaux contrôles", cmp.new_checks)):
-        if items:
+        if items and brief and title == "Toujours ouverts":
+            lines.append(f"Toujours ouverts : {len(items)} (détail dans le plan d'action ci-dessus)")
+        elif items:
             lines.append(f"{title} ({len(items)}) :")
             lines += [f"  - {item}" for item in items]
     return "\n".join(lines)
@@ -127,7 +131,7 @@ def catalog_text(specs: list[Spec], profile: profiles.Profile | None = None) -> 
 
 # ------------------------------------------------------------------ Markdown
 
-def to_markdown(report: Report) -> str:
+def to_markdown(report: Report, history: list | None = None) -> str:
     """Rapport suivant la structure d'un rapport d'audit :
     introduction, risques, mesures, plan priorisé, conclusion, annexes."""
     c = report.counts
@@ -141,7 +145,12 @@ def to_markdown(report: Report) -> str:
            f"- Résultat : **{report.score}/100 (niveau {grade(report.score)})**, soit {c[PASS]} contrôles conformes, "
            f"{c[FAIL]} échecs, {c[WARN]} points à surveiller, {c[SKIP]} contrôles non vérifiables"
            + (f", {c[NA]} hors profil." if c.get(NA) else "."), "",
-           "## 2. Risques identifiés", ""]
+           ]
+    if history and len(history) >= 2:
+        out += ["Évolution du score sur les derniers audits (même machine, même profil) :", "",
+                "| Date | Score | Échecs | À surveiller |", "| --- | --- | --- | --- |"]
+        out += [f"| {p.label} | {p.score}/100 | {p.failures} | {p.warnings} |" for p in history[-15:]] + [""]
+    out += ["## 2. Risques identifiés", ""]
     if findings:
         for r in findings:
             out += [f"### {r.id} : {r.title}", "",
@@ -250,12 +259,68 @@ ul{margin:0;padding-left:18px;font-size:14.5px}li+li{margin-top:4px}
 table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 td,th{text-align:left;padding:8px 12px;border-top:1px solid var(--line);vertical-align:top}th{border-top:0;color:var(--muted);font-weight:600}
 .scroll{overflow-x:auto}footer{color:var(--muted);font-size:13px}
+.hist{width:100%;height:auto;display:block}.hg{stroke:var(--line);stroke-width:1}
+.ht{fill:var(--muted);font-size:12px}.hv{fill:var(--ink);font-size:13px;font-weight:600}
+.hl{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.hd{fill:var(--accent);stroke:var(--card);stroke-width:2}g:hover>.hd{r:7}
+details{font-size:14.5px}summary{cursor:pointer;color:var(--muted);margin-bottom:8px}
 @media print{body{background:#fff}.item,.col,.top{break-inside:avoid}}
 """
 _TONE = {PASS: "ok", FAIL: "fail", WARN: "warn", SKIP: "skip", NA: "skip"}
 
 
-def to_html(report: Report, cmp: Comparison | None = None) -> str:
+def _history_svg(history: list) -> str:
+    """Courbe du score dans le temps (un audit = un point), en SVG autonome.
+    Une seule série : pas de légende, le titre la nomme. Survol : date et score (title)."""
+    e = html.escape
+    w, h, left, right, top, bottom = 640, 190, 36, 16, 30, 34
+    n = len(history)
+    # Axe des scores resserré sur les valeurs (par dizaines) : de 88 à 99, la courbe reste lisible.
+    low = max(0, (min(p.score for p in history) - 5) // 10 * 10)
+    span = 100 - low or 100
+
+    def y_of(v: float) -> float:
+        return top + (h - top - bottom) * (1 - (v - low) / span)
+    xs = [left + (w - left - right) * (i / (n - 1) if n > 1 else 0.5) for i in range(n)]
+    ys = [y_of(p.score) for p in history]
+    grid = "".join(
+        f"<line x1=\"{left}\" x2=\"{w - right}\" y1=\"{y_of(v):.1f}\" y2=\"{y_of(v):.1f}\" class=\"hg\"/>"
+        f"<text x=\"{left - 6}\" y=\"{y_of(v) + 4:.1f}\" class=\"ht\" text-anchor=\"end\">{v}</text>"
+        for v in sorted({low, (low + 100) // 2, 100}))
+    path = " ".join(f"{'M' if i == 0 else 'L'}{x:.1f},{y:.1f}" for i, (x, y) in enumerate(zip(xs, ys)))
+    step = max(1, n // 6)
+    labels = "".join(f"<text x=\"{x:.1f}\" y=\"{h - 12}\" class=\"ht\" text-anchor=\"middle\">"
+                     f"{p.when:%d/%m}</text>" for i, (x, p) in enumerate(zip(xs, history))
+                     if i % step == 0 or i == n - 1)
+    dots = "".join(
+        f"<g><circle cx=\"{x:.1f}\" cy=\"{y:.1f}\" r=\"14\" fill=\"transparent\"/>"
+        f"<circle cx=\"{x:.1f}\" cy=\"{y:.1f}\" r=\"{6 if i == n - 1 else 4.5}\" class=\"hd\"/>"
+        f"<title>{e(p.label)} : {p.score}/100, {p.failures} échec(s), {p.warnings} à surveiller</title></g>"
+        for i, (x, y, p) in enumerate(zip(xs, ys, history)))
+    last = f"<text x=\"{xs[-1]:.1f}\" y=\"{ys[-1] - 12:.1f}\" class=\"hv\" text-anchor=\"end\">{history[-1].score}</text>"
+    return (f"<svg viewBox=\"0 0 {w} {h}\" role=\"img\" aria-label=\"Évolution du score sur {n} audits\" "
+            f"class=\"hist\">{grid}<path d=\"{path}\" class=\"hl\"/>{dots}{last}{labels}</svg>")
+
+
+def history_section(history: list) -> str:
+    """Section HTML « Évolution du score » : courbe + tableau (lisible sans la couleur)."""
+    if len(history) < 2:
+        return ""
+    e = html.escape
+    first, last = history[0], history[-1]
+    delta = last.score - first.score
+    sign = "+" if delta > 0 else ""
+    rows = "".join(f"<tr><td>{e(p.label)}</td><td>{p.score}/100</td><td>{p.failures}</td><td>{p.warnings}</td>"
+                   f"<td class=\"ref\">{e(p.version)}</td></tr>" for p in reversed(history[-15:]))
+    return (f"<section><h2>Évolution du score</h2><p class=\"meta\">{len(history)} audits de cette machine avec ce "
+            f"profil, du {first.when:%d/%m/%Y} à aujourd'hui : {first.score} → {last.score} "
+            f"(<b>{sign}{delta}</b>).</p></section>"
+            f"<div class=\"col\">{_history_svg(history)}</div>"
+            f"<details><summary>Tableau des audits</summary><div class=\"scroll\"><table><tr><th>Date</th><th>Score</th>"
+            f"<th>Échecs</th><th>À surveiller</th><th>Version</th></tr>{rows}</table></div></details>")
+
+
+def to_html(report: Report, cmp: Comparison | None = None, history: list | None = None) -> str:
     e = html.escape
     c = report.counts
     score = report.score
@@ -274,12 +339,16 @@ def to_html(report: Report, cmp: Comparison | None = None) -> str:
 
     if cmp is not None:
         sign = "+" if cmp.delta > 0 else ""
-        parts.append(f"<section><h2>Évolution depuis l'audit précédent</h2><p>Score : {cmp.old_score} → {cmp.new_score} "
+        when = f" ({e(cmp.old_when)})" if cmp.old_when else ""
+        parts.append(f"<section><h2>Évolution depuis l'audit précédent{when}</h2><p>Score : {cmp.old_score} → {cmp.new_score} "
                      f"(<b>{sign}{cmp.delta}</b>). {len(cmp.fixed)} corrigé(s), {len(cmp.regressed)} régression(s), "
                      f"{len(cmp.still_open)} toujours ouvert(s)."
                      + (f" Attention : profil différent ({e(cmp.old_profile)} puis {e(cmp.new_profile)}), "
                         "les scores ne sont pas directement comparables." if cmp.old_profile != cmp.new_profile else "")
                      + "</p></section>")
+
+    if history:
+        parts.append(history_section(history))
 
     parts.append("<section><h2>Risques identifiés</h2></section>")
     if not report.findings:
