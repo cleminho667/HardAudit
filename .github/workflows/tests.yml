@@ -21,3 +21,6 @@ jobs:
       - run: python -m pytest -q
       # Exécution réelle sur la machine de CI ; le score n'est pas bloquant.
       - run: python -m hardaudit --verbose --min-score 0
+      # TEMPORAIRE : diagnostic de WIN-NET-07 sur le runner Windows
+      - if: runner.os == 'Windows'
+        run: powershell -NoProfile -NonInteractive -File debug_share.ps1; echo "exit=$LASTEXITCODE"
