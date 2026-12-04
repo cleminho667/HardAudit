@@ -23,6 +23,7 @@ de l'éditeur, l'emplacement du programme, et la forme de la commande.
 
 from __future__ import annotations
 
+import os
 import re
 import stat
 from dataclasses import dataclass
@@ -222,19 +223,19 @@ def judge_services_windows(out: str) -> Verdict:
 # et une ligne par entrée séparée par des tabulations.
 _PS_FUNCS = (
     "$cache = @{}; "
-    "function Chemin([string]$c) { $c = [Environment]::ExpandEnvironmentVariables($c).Trim(); $p = ''; "
+    "function Chemin([string]$c) { try { $c = [Environment]::ExpandEnvironmentVariables($c).Trim(); $p = ''; "
     "if ($c -match '^\"([^\"]+)\"') { $p = $matches[1] } "
     "elseif ($c -match '^(.+?\\.(exe|com|bat|cmd|vbs|vbe|js|jse|wsf|ps1|scr|hta|dll|lnk))(\\s|,|$)') { $p = $matches[1] } "
     "else { $p = ($c -split '\\s+')[0] }; "
     "if ($p -and -not [IO.Path]::IsPathRooted($p)) { $w = Get-Command $p -CommandType Application "
-    "-ErrorAction SilentlyContinue | Select-Object -First 1; if ($w) { $p = $w.Source } }; $p }; "
+    "-ErrorAction SilentlyContinue | Select-Object -First 1; if ($w) { $p = $w.Source } }; $p } catch { '' } }; "
     "function Sig([string]$p) { if (-not $p) { return \"`t\" }; "
-    "if ($cache.ContainsKey($p)) { return $cache[$p] }; "
+    "if ($cache.ContainsKey($p)) { return $cache[$p] }; try { "
     "if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { $r = \"Absent`t\" } "
     "elseif ($p -like \"$env:windir\\*\" -and $p -notlike \"$env:windir\\Temp\\*\") { $r = \"Systeme`t\" } "
     "else { $s = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction SilentlyContinue; $n = ''; "
     "if ($s.SignerCertificate) { $n = $s.SignerCertificate.GetNameInfo('SimpleName', $false) }; "
-    "$r = [string]$s.Status + \"`t\" + $n }; $cache[$p] = $r; $r }; "
+    "$r = [string]$s.Status + \"`t\" + $n } } catch { $r = \"Illisible`t\" }; $cache[$p] = $r; $r }; "
     "function Ligne($src, $nom, [string]$cmd, $off) { $cmd = $cmd -replace \"[`t`r`n]\", ' '; $p = Chemin $cmd; "
     "($src, $nom, $cmd, $p, (Sig $p), [string]$off) -join \"`t\" }; "
 )
@@ -262,20 +263,23 @@ STARTUP_PS = (
     "if ($_.Extension -eq '.lnk') { $l = $sh.CreateShortcut($_.FullName); $c = '\"' + $l.TargetPath + '\" ' + $l.Arguments }; "
     f"Ligne $d[0] $_.Name $c (Off ($d[1] + '{_APPROVED}\\StartupFolder') $_.Name) }} }} }}; "
     "$w = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon' -ErrorAction SilentlyContinue; "
-    "foreach ($n in 'Shell', 'Userinit') { if ($w.$n) { 'winlogon' + \"`t\" + $n + \"`t\" + $w.$n } }"
+    "foreach ($n in 'Shell', 'Userinit') { if ($w.$n) { 'winlogon' + \"`t\" + $n + \"`t\" + $w.$n } }; "
+    # Dernière instruction : une simple chaîne, pour qu'une erreur isolée ne fasse pas échouer toute la question.
+    "'#fin'"
 )
 
 TASKS_PS = (
     "'#taches'; " + _PS_FUNCS +
     "Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.State -ne 'Disabled' } | ForEach-Object { $t = $_; "
-    "foreach ($a in @($t.Actions)) { if ($a.Execute) { "
-    "Ligne $t.TaskPath $t.TaskName ('\"' + $a.Execute.Trim('\"') + '\" ' + $a.Arguments) '' } } }"
+    "foreach ($a in @($t.Actions)) { if ($a.Execute) { try { "
+    "Ligne $t.TaskPath $t.TaskName ('\"' + ([string]$a.Execute).Trim('\"') + '\" ' + $a.Arguments) '' } catch { } } } }; "
+    "'#fin'"
 )
 
 SERVICES_PS = (
     "'#services'; " + _PS_FUNCS +
     "Get-CimInstance Win32_Service -ErrorAction Stop | Where-Object { $_.StartMode -eq 'Auto' -and $_.PathName } "
-    "| ForEach-Object { Ligne 'service' $_.Name $_.PathName '' }"
+    "| ForEach-Object { Ligne 'service' $_.Name $_.PathName '' }; '#fin'"
 )
 
 
@@ -306,6 +310,11 @@ def _first_path(command: str) -> str:
     return ""
 
 
+def _world_writable(mode: int) -> bool:
+    # Sous Windows (audit d'un disque Linux monté, tests), os.stat n'a pas de droits Unix réels.
+    return os.name != "nt" and stat.S_ISREG(mode) and bool(mode & stat.S_IWOTH)
+
+
 def classify_linux(root: Path, command: str, as_root: bool = True) -> tuple[str, str]:
     for pattern, label in _LINUX_ATTACK_PATTERNS:
         if pattern.search(command):
@@ -320,7 +329,7 @@ def classify_linux(root: Path, command: str, as_root: bool = True) -> tuple[str,
         mode = target.stat().st_mode
     except OSError:
         return ORPHAN, path
-    if mode & stat.S_IWOTH and stat.S_ISREG(mode):
+    if _world_writable(mode):
         return SUSPECT, f"{path} est modifiable par tous : n'importe quel compte peut changer ce qui est lancé"
     if as_root and path.startswith("/home/"):
         return CHECK, f"lancé avec les droits root depuis un dossier personnel : {path}"
@@ -445,7 +454,7 @@ def scheduled_linux(root: Path) -> Verdict:
     for period in ("hourly", "daily", "weekly", "monthly"):
         for script in _files(root / f"etc/cron.{period}"):
             scripts += 1
-            if script.stat().st_mode & stat.S_IWOTH:
+            if _world_writable(script.stat().st_mode):
                 items.append((Entry(str(script.parent), f"cron.{period}/{script.name}", str(script)), SUSPECT,
                               "script lancé par root et modifiable par tous"))
                 continue

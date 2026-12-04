@@ -134,8 +134,14 @@ def _b64(text):
                                             (persistence.TASKS_PS, persistence.judge_tasks_windows),
                                             (persistence.SERVICES_PS, persistence.judge_services_windows)])
 def test_real_windows_questions_answer(command, judge):
-    out = windows._ps(command)
-    assert out is not None
+    import time
+    start = time.monotonic()
+    proc = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+                          capture_output=True, text=True, errors="replace", timeout=120)
+    elapsed = time.monotonic() - start
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert elapsed < 40, f"{elapsed:.0f} s : trop près de la limite de 45 s de windows._ps"
+    out = proc.stdout.strip()
     status, evidence = judge(out)
     assert status != SKIP, evidence
 
