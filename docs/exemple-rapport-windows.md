@@ -42,7 +42,7 @@
 
 ### Points à examiner (sans risque connu)
 
-- WIN-NET-06 : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. 35 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
+- WIN-NET-06 : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. À examiner, faible priorité (inscription http.sys limitée à localhost : filtrée sur le nom demandé, pas sur la provenance, donc risque réduit mais pas nul) : MedalEncoder.exe (via http.sys) sur 12665/tcp. 36 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
 
 ## 3. Mesures recommandées
 
@@ -85,7 +85,7 @@ Un échec passe un cran plus tôt qu'un point à surveiller de même gravité ; 
 - WIN-NET-02 : SMBv1 désactivé. Constat : EnableSMB1Protocol = False
 - WIN-NET-03 : Bureau à distance désactivé ou protégé par NLA. Constat : Bureau à distance désactivé
 - WIN-NET-05 : Pare-feu : connexions entrantes bloquées par défaut. Constat : Entrée bloquée par défaut sur tous les profils
-- WIN-NET-06 : Aucun service à risque en écoute sur le réseau. Constat : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. 35 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
+- WIN-NET-06 : Aucun service à risque en écoute sur le réseau. Constat : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. À examiner, faible priorité (inscription http.sys limitée à localhost : filtrée sur le nom demandé, pas sur la provenance, donc risque réduit mais pas nul) : MedalEncoder.exe (via http.sys) sur 12665/tcp. 36 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
 - WIN-NET-07 : Aucun dossier partagé ouvert à tous. Constat : Aucun partage de dossier (hors partages administratifs)
 - WIN-AV-01 : Protection antivirus en temps réel active. Constat : RealTimeProtectionEnabled = True
 - WIN-AV-02 : Aucune exclusion antivirus sur un dossier. Constat : Aucune exclusion de dossier

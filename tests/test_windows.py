@@ -221,3 +221,98 @@ def test_share_permissions(out, expected):
 ])
 def test_inactive_local_accounts(out, expected):
     assert windows.judge_inactive_win(out)[0] == expected
+
+
+# --- http.sys : ports tenus par System (PID 4) -------------------------------
+
+NETSH_EN = r"""
+Snapshot of HTTP service state (Request Queue View):
+-----------------------------------------------------
+
+Request queue name: Request queue is unnamed.
+    Version: 2.0
+    State: Active
+    Request queue 503 verbosity level: Basic
+    Max requests: 1000
+    Number of active processes attached: 1
+    Processes:
+        ID: 4560, image: C:\Users\demo\AppData\Local\Medal\app-4.2\MedalEncoder.exe
+    Registered URLs:
+        HTTP://LOCALHOST:12665/
+
+Request queue name: Request queue is unnamed.
+    Version: 2.0
+    State: Active
+    Number of active processes attached: 1
+    Processes:
+        ID: 7012, image: C:\Program Files\Agent\agent.exe
+    Registered URLs:
+        HTTP://+:8095/API/
+        HTTP://LOCALHOST:8095/
+
+Request queue name: Request queue is unnamed.
+    Version: 2.0
+    State: Active
+    Number of active processes attached: 0
+    Registered URLs:
+        HTTP://*:5357/0E9B1D02-0000-0000-0000-000000000000/
+"""
+
+# Même chose sur un Windows en français : seuls les libellés changent.
+NETSH_FR = r"""
+Instantané de l'état du service HTTP (vue de la file d'attente de demandes) :
+------------------------------------------------------------------------------
+
+Nom de la file d'attente de demandes : La file d'attente de demandes n'a pas de nom.
+    Version : 2.0
+    État : Actif
+    Nombre de processus actifs attachés : 1
+    Processus :
+        ID : 4560, image : C:\Users\démo\AppData\Local\Medal\app-4.2\MedalEncoder.exe
+    URL inscrites :
+        HTTP://LOCALHOST:12665/
+"""
+
+
+def ports_with_netsh(netsh: str) -> str:
+    return "\n".join(["#ports", "tcp;12665;4;System;;", "tcp;8095;4;System;;", "tcp;5357;4;System;;",
+                      "tcp;2869;4;System;;", "tcp;9999;4;System;;", "#httpsys", netsh, "#fin"])
+
+
+def test_parse_httpsys_is_language_independent():
+    en = windows.parse_httpsys(NETSH_EN.splitlines())
+    assert en[12665] == (["MedalEncoder.exe"], True)
+    assert en[8095] == (["agent.exe"], False)          # aussi inscrit sur + : pas seulement local
+    assert en[5357] == ([], False)                      # file sans processus : pas d'attribution au voisin
+    assert windows.parse_httpsys(NETSH_FR.splitlines()) == {12665: (["MedalEncoder.exe"], True)}
+
+
+@pytest.mark.parametrize("netsh", [NETSH_EN, NETSH_FR])
+def test_system_ports_show_the_real_program(netsh):
+    listeners = windows.parse_listeners_win(ports_with_netsh(netsh))
+    assert listeners[("tcp", 12665)] == "MedalEncoder.exe (via http.sys)"
+    assert listeners[("tcp", 9999)] == "System"         # aucune inscription http.sys : inchangé
+    status, evidence = windows.judge_listeners_win(ports_with_netsh(netsh))
+    assert status == PASS
+    low = evidence.split("faible priorité")[1]
+    assert "MedalEncoder.exe (via http.sys) sur 12665/tcp" in low and "limitée à localhost" in low
+    main = evidence.split("faible priorité")[0]
+    assert "9999/tcp" in main and "12665" not in main
+
+
+def test_system_port_exposed_through_httpsys_is_not_low_priority():
+    evidence = windows.judge_listeners_win(ports_with_netsh(NETSH_EN))[1]
+    main = evidence.split("faible priorité")[0]
+    assert "agent.exe (via http.sys) sur 8095/tcp" in main
+
+
+def test_netsh_failure_changes_nothing():
+    out = "#ports\ntcp;12665;4;System;;\n#httpsys\nAccès refusé.\n#fin"
+    assert windows.parse_listeners_win(out) == {("tcp", 12665): "System"}
+    assert "faible priorité" not in windows.judge_listeners_win(out)[1]
+
+
+def test_listeners_command_never_ends_on_netsh():
+    command = next(c for s, c, _ in windows._CHECKS if s.id == "WIN-NET-06")
+    assert "netsh http show servicestate view=requestq" in command
+    assert command.rstrip().endswith("'#fin'")

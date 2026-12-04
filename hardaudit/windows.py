@@ -8,6 +8,7 @@ plutôt que compté comme un échec.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from functools import partial
 from typing import Callable
@@ -195,13 +196,86 @@ def _usual_windows_port(proto: str, port: int, program: str) -> bool:
     return program.split(" ", 1)[0].lower() in _WINDOWS_RPC_OWNERS
 
 
-def parse_listeners_win(out: str) -> dict[tuple[str, int], str] | None:
-    """Lignes « proto;port[;pid;nom;services;ligne de commande] » -> {(proto, port): programme}."""
-    rows = _rows(out, "#ports")
-    if rows is None:
+# --- http.sys -----------------------------------------------------------------
+# Beaucoup de programmes (Medal, Teams, serveurs .NET…) ne se mettent pas eux-mêmes
+# en écoute : ils inscrivent une adresse auprès de http.sys, le serveur HTTP du noyau.
+# Le port appartient alors au processus System (PID 4). `netsh http show servicestate`
+# (lecture seule) dit quel programme a inscrit quelle adresse.
+
+_URL = re.compile(r"(?i)\bhttps?://(\[[^\]]+\]|[^:/\s]+):(\d+)")
+_EXE = re.compile(r"(?i)([^\\/:]+\.exe)\s*$")
+
+
+def _local_host(host: str) -> bool:
+    host = host.strip("[]").lower()
+    return host in ("localhost", "::1") or host.startswith("127.")
+
+
+def parse_httpsys(lines: list[str]) -> dict[int, tuple[list[str], bool]]:
+    """Sortie de `netsh http show servicestate view=requestq` -> {port: (programmes, local seulement)}.
+
+    Les libellés de netsh sont traduits selon la langue de Windows : on ne lit donc que
+    ce qui ne dépend pas de la langue, les adresses (http://hôte:port/) et les chemins
+    d'exécutables. Chaque file de requêtes commence par une ligne non indentée ; ses
+    processus sont listés avant ses adresses.
+    """
+    blocks: list[tuple[list[str], list[tuple[str, int]]]] = []
+    images: list[str] = []
+    urls: list[tuple[str, int]] = []
+
+    def flush() -> None:
+        nonlocal images, urls
+        if urls:
+            blocks.append((images, urls))
+        images, urls = [], []
+
+    for line in lines:
+        if not line.strip():
+            continue
+        url = _URL.search(line)
+        exe = None if url else _EXE.search(line)
+        if url:
+            urls.append((url.group(1), int(url.group(2))))
+        elif exe and any(c.isdigit() for c in line):
+            if urls:                      # processus après des adresses : nouvelle file
+                flush()
+            name = exe.group(1).strip()
+            if name not in images:
+                images.append(name)
+        elif not line[0].isspace():       # en-tête d'une nouvelle file
+            flush()
+    flush()
+
+    ports: dict[int, tuple[list[str], bool]] = {}
+    for imgs, block_urls in blocks:
+        for host, port in block_urls:
+            names, local = ports.get(port, ([], True))
+            ports[port] = (names + [i for i in imgs if i not in names], local and _local_host(host))
+    return ports
+
+
+def _sections(out: str) -> dict[str, list[str]]:
+    """Découpe la sortie en sections « #nom »."""
+    sections: dict[str, list[str]] = {}
+    current = None
+    for line in out.splitlines():
+        if line.strip().startswith("#") and line.strip()[1:].isalpha():
+            current = line.strip()[1:]
+            sections[current] = []
+        elif current is not None:
+            sections[current].append(line)
+    return sections
+
+
+def _parse_listeners(out: str) -> tuple[dict[tuple[str, int], str], set[tuple[str, int]]] | None:
+    """-> ({(proto, port): programme}, ports limités à localhost via http.sys)."""
+    if not out.splitlines() or out.splitlines()[0].strip() != "#ports":
         return None
+    sections = _sections(out)
+    httpsys = parse_httpsys(sections.get("httpsys", []))
     found: dict[tuple[str, int], str] = {}
-    for line in out.splitlines()[1:]:
+    local_only: set[tuple[str, int]] = set()
+    for line in sections.get("ports", []):
         r = line.strip().split(";", 5)
         if len(r) < 2 or not r[1].isdigit():
             continue
@@ -210,18 +284,33 @@ def parse_listeners_win(out: str) -> dict[tuple[str, int], str] | None:
         services = r[4].split(",") if len(r) > 4 and r[4] else []
         args = split_command_line(r[5]) if len(r) > 5 else []
         program = describe_program(name, args, services)
+        if len(r) > 2 and r[2] == "4" and key[0] == "tcp" and key[1] in httpsys:
+            images, local = httpsys[key[1]]
+            program = f"{', '.join(images) or name or 'System'} (via http.sys)"
+            if local:
+                local_only.add(key)
         if program or key not in found:   # IPv4 et IPv6 : garder la ligne la plus parlante
             found[key] = program
-    return found
+    return found, local_only
+
+
+def parse_listeners_win(out: str) -> dict[tuple[str, int], str] | None:
+    """Lignes « proto;port[;pid;nom;services;ligne de commande] » -> {(proto, port): programme}."""
+    parsed = _parse_listeners(out)
+    return None if parsed is None else parsed[0]
 
 
 def judge_listeners_win(out: str) -> Verdict:
-    listeners = parse_listeners_win(out)
-    if listeners is None:
+    parsed = _parse_listeners(out)
+    if parsed is None:
         return SKIP, "Liste des ports en écoute illisible"
+    listeners, local_only = parsed
     return judge_listeners(listeners, ignore=_WINDOWS_BASE_PORTS, note=" (hors socle Windows 135/139/445)",
                            routine=_usual_windows_port,
-                           hint="Lancer en administrateur pour identifier tous les programmes.")
+                           hint="Lancer en administrateur pour identifier tous les programmes.",
+                           low_priority=local_only,
+                           low_note="inscription http.sys limitée à localhost : filtrée sur le nom demandé, "
+                                    "pas sur la provenance, donc risque réduit mais pas nul")
 
 
 def judge_inactive_win(out: str) -> Verdict:
@@ -278,7 +367,11 @@ _LISTENERS_PS = (
     "Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
     "| ForEach-Object { 'tcp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }; "
     "Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
-    "| ForEach-Object { 'udp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }"
+    "| ForEach-Object { 'udp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }; "
+    # Ports tenus par System (PID 4) : quels programmes ont inscrit quelles adresses auprès de http.sys.
+    # La dernière ligne est une simple chaîne, pour que l'échec éventuel de netsh ne fasse pas
+    # échouer tout le contrôle.
+    "'#httpsys'; netsh http show servicestate view=requestq verbose=no; '#fin'"
 )
 _TS = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server"
 S = Spec

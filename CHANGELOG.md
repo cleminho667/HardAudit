@@ -1,5 +1,22 @@
 # Journal des modifications
 
+## 0.4.1
+
+- **Ports tenus par System** (WIN-NET-06) : quand un port appartient au processus
+  System (PID 4), c'est souvent qu'un programme a inscrit une adresse auprès de
+  http.sys, le serveur HTTP de Windows. HardAudit lit ces inscriptions avec
+  `netsh http show servicestate view=requestq` (lecture seule) et affiche le vrai
+  programme, par exemple « MedalEncoder.exe (via http.sys) sur 12665/tcp » au lieu
+  de « System ». La lecture ne dépend pas de la langue de Windows : seules les
+  adresses et les chemins d'exécutables sont lus.
+- Les inscriptions limitées à localhost sont classées **« À examiner, faible
+  priorité »** plutôt qu'ignorées : http.sys filtre sur le nom demandé (en-tête
+  Host), pas sur la provenance de la connexion, et un programme déjà présent sur
+  le PC peut les joindre. Risque réduit, mais pas nul.
+- Les autres ports tenus par System restent affichés comme avant. Si netsh échoue,
+  rien ne change.
+- 145 tests (6 nouveaux).
+
 ## 0.4.0
 
 Améliorations tirées du premier rapport réel sur un PC Windows (93/100) :

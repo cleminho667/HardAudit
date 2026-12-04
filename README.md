@@ -129,7 +129,10 @@ derrière chaque port, et ne détaillent que les ports inhabituels :
 ```
 
 Pour un interpréteur (Python, Node, Java), c'est le script lancé qui est affiché ;
-pour `svchost.exe`, les services Windows qu'il héberge. Les ports habituels
+pour `svchost.exe`, les services Windows qu'il héberge ; pour un port tenu par
+`System`, le programme qui l'a inscrit auprès de http.sys (lu avec `netsh http show
+servicestate`), une inscription limitée à localhost étant classée « faible
+priorité ». Les ports habituels
 (découverte réseau, ports RPC dynamiques de Windows, ports UDP dynamiques) sont
 comptés sans être listés.
 
@@ -148,7 +151,7 @@ hardaudit/
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
   cli.py       ligne de commande
-tests/         139 tests
+tests/         145 tests
 ```
 
 Trois choix de conception :
@@ -200,6 +203,9 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Programme derrière un port : sans droits administrateur (Windows) ou sudo
   (Linux), seuls les programmes du compte courant sont identifiés ; les autres
   sont signalés « programme non identifié ».
+- http.sys : les libellés de `netsh` changent avec la langue de Windows, donc seuls
+  les adresses (`http://hôte:port/`) et les chemins `.exe` sont lus. Testé sur des
+  sorties anglaise et française reconstituées, pas encore sur toutes les langues.
 - SARIF : les résultats portent une localisation logique (le nom de la machine),
   pas un fichier. Les outils qui exigent un fichier source, comme l'onglet Code
   scanning de GitHub, ne les afficheront pas.
