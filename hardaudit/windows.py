@@ -15,6 +15,8 @@ from typing import Callable
 
 from .common import describe_program, judge_inactive, judge_listeners, split_command_line
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
+from .persistence import (SERVICES_PS, STARTUP_PS, TASKS_PS, judge_services_windows, judge_startup_windows,
+                          judge_tasks_windows)
 
 
 def _ps(command: str) -> str | None:
@@ -544,6 +546,35 @@ _CHECKS: list[tuple[Spec, str, Callable[[str], Verdict]]] = [
        "CIS Windows 18.9"),
      "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer' -ErrorAction SilentlyContinue).NoDriveTypeAutoRun",
      policy_value("NoDriveTypeAutoRun", {"255"}, "Exécution automatique non restreinte par stratégie")),
+    # --- Persistance -----------------------------------------------------
+    (S("WIN-PERS-01", "Rien de suspect lancé au démarrage", "Persistance", "elevee",
+       "Un logiciel malveillant qui veut survivre au redémarrage s'inscrit au démarrage : clés Run du registre, "
+       "dossier Démarrage, ou détournement de Winlogon. HardAudit ne juge pas une entrée sur son nom mais sur des faits : "
+       "signature de l'éditeur, emplacement du programme (un dossier temporaire ou Téléchargements n'est pas un lieu "
+       "d'installation) et forme de la commande (PowerShell encodé, téléchargement au lancement). Les lanceurs de jeux et "
+       "pilotes signés installés dans AppData ne sont donc pas signalés.",
+       "Pour chaque entrée signalée : vérifier l'éditeur et l'emplacement du fichier, chercher son nom en ligne, "
+       "puis la désactiver (Gestionnaire des tâches > Démarrage) et lancer une analyse antivirus complète.",
+       "MITRE ATT&CK T1547.001, T1547.004 ; ISO 27001 A.12.2"),
+     STARTUP_PS, judge_startup_windows),
+    (S("WIN-PERS-02", "Aucune tâche planifiée suspecte", "Persistance", "elevee",
+       "Une tâche planifiée peut relancer un programme à chaque connexion ou toutes les cinq minutes, discrètement : "
+       "c'est l'un des moyens de persistance préférés des attaquants, car on ne regarde presque jamais la liste. "
+       "Les mêmes règles qu'au démarrage s'appliquent, sur toutes les tâches actives, y compris celles rangées "
+       "sous \\Microsoft\\ où l'on cherche à se fondre.",
+       "Examiner la tâche signalée (Planificateur de tâches > son dossier), la désactiver si elle n'est pas reconnue "
+       "(Disable-ScheduledTask, réversible) et lancer une analyse antivirus complète.",
+       "MITRE ATT&CK T1053.005 ; ISO 27001 A.12.2"),
+     TASKS_PS, judge_tasks_windows),
+    (S("WIN-PERS-03", "Services automatiques sains", "Persistance", "moyenne",
+       "Un service démarre avec le système, souvent avec les pleins droits. Deux faiblesses classiques : un service "
+       "dont le programme n'est pas signé et se trouve dans un dossier modifiable sans droits administrateur "
+       "(n'importe quel programme peut le remplacer), et un chemin sans guillemets contenant un espace, qui permet "
+       "à un programme déposé au bon endroit (C:\\Program.exe) d'être lancé à sa place.",
+       "Chemin sans guillemets : ajouter les guillemets dans la valeur ImagePath du service (registre, "
+       "HKLM\\SYSTEM\\CurrentControlSet\\Services\\<service>). Service non signé inconnu : le désactiver et chercher d'où il vient.",
+       "MITRE ATT&CK T1543.003, T1574.009 ; CIS Windows 5"),
+     SERVICES_PS, judge_services_windows),
     # --- Données et journalisation ---------------------------------------
     (S("WIN-DATA-01", "Disque système chiffré (BitLocker)", "Données au repos", "moyenne",
        "Sans chiffrement, il suffit de démonter le disque ou de démarrer sur une clé USB pour lire tous les fichiers, mot de passe Windows ou pas. BitLocker rend le disque illisible hors du PC.",

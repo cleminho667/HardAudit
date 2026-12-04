@@ -6,7 +6,7 @@
 - Date : 2026-12-04
 - Profil : poste d'entreprise (gravités adaptées à ce type de machine, option --profil)
 - Méthode : contrôles automatiques en lecture seule (hardaudit), aucune modification du système.
-- Résultat : **95/100 (niveau A)**, soit 22 contrôles conformes, 1 échecs, 4 points à surveiller, 0 contrôles non vérifiables.
+- Résultat : **95/100 (niveau A)**, soit 25 contrôles conformes, 1 échecs, 4 points à surveiller, 0 contrôles non vérifiables.
 
 ## 2. Risques identifiés
 
@@ -102,4 +102,7 @@ Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la g
 - WIN-SYS-01 : Démarrage sécurisé (Secure Boot) actif. Constat : Secure Boot = True
 - WIN-SYS-02 : Protection du processus d'authentification (LSA). Constat : RunAsPPL = 2
 - WIN-SYS-03 : PowerShell 2.0 désinstallé. Constat : Fonctionnalité absente de cette version de Windows
+- WIN-PERS-01 : Rien de suspect lancé au démarrage. Constat : Rien de suspect. 3 programme(s) lancé(s) au démarrage (clés Run, dossiers Démarrage), plus 1 désactivé(s). Éditeurs : Discord Inc., Riot Games, Inc.
+- WIN-PERS-02 : Aucune tâche planifiée suspecte. Constat : Rien de suspect. 2 tâche(s) planifiée(s) active(s), dont 1 hors Microsoft. Éditeurs : Overwolf Ltd.
+- WIN-PERS-03 : Services automatiques sains. Constat : Rien de suspect. 2 service(s) en démarrage automatique, dont 1 hors du dossier Windows. Éditeurs : Razer USA Ltd.
 - WIN-DATA-01 : Disque système chiffré (BitLocker). Constat : ProtectionStatus = On

@@ -2,7 +2,7 @@
 
 ![tests](https://github.com/cleminho667/HardAudit/actions/workflows/tests.yml/badge.svg)
 
-Audit de durcissement **en lecture seule** pour Linux et Windows : 50 contrôles,
+Audit de durcissement **en lecture seule** pour Linux et Windows : 55 contrôles,
 un score sur 100, et un rapport d'audit avec plan d'action priorisé.
 
 ## C'est quoi, concrètement ?
@@ -139,8 +139,8 @@ logiciels vulnérables installés, ni les erreurs humaines.
 
 ## Les contrôles
 
-27 pour Windows, 23 pour Linux, répartis par thème : accès distant, comptes,
-anti-malware, correctifs, réseau, protection du système, données au repos,
+30 pour Windows, 25 pour Linux, répartis par thème : accès distant, comptes,
+anti-malware, persistance, correctifs, réseau, protection du système, données au repos,
 fichiers sensibles, noyau, journalisation.
 
 Depuis la 0.3.0, trois contrôles regardent la machine telle qu'elle est vue du
@@ -169,6 +169,23 @@ priorité ». Les ports habituels
 (découverte réseau, ports RPC dynamiques de Windows, ports UDP dynamiques) sont
 comptés sans être listés.
 
+Depuis la 0.6.0, cinq contrôles cherchent ce qui **se relance tout seul**, là où
+un logiciel malveillant s'installe pour survivre au redémarrage :
+
+| Ce qui est vérifié | Linux | Windows |
+| --- | --- | --- |
+| Lancement au démarrage : clés Run, dossiers Démarrage, Winlogon (Windows) ; unités systemd, rc.local, lancement de session, `/etc/ld.so.preload` (Linux) | PERS-01 | WIN-PERS-01 |
+| Tâches planifiées : toutes les tâches actives, y compris sous `\Microsoft\` (Windows) ; cron système et utilisateurs, cron.daily…, at (Linux) | PERS-02 | WIN-PERS-02 |
+| Services automatiques : programme non signé dans un dossier modifiable sans droits admin, chemin sans guillemets | | WIN-PERS-03 |
+
+Une entrée n'est **pas jugée sur son nom** mais sur des faits vérifiables : la
+signature numérique de l'éditeur, l'emplacement du programme et la forme de la
+commande. Un lanceur de jeu signé installé dans AppData (Discord, Riot, Medal…)
+n'est donc pas signalé, alors qu'un programme non signé lancé depuis `Temp` ou
+`Téléchargements`, une commande PowerShell encodée, un `curl … | sh` dans cron ou
+un script lancé par root mais modifiable par tous le sont. Chaque règle renvoie à
+la technique MITRE ATT&CK correspondante (T1547, T1053, T1543…).
+
 Le détail de chacun (ce qui est vérifié, pourquoi, comment corriger, référence)
 est dans [`docs/CONTROLES.md`](docs/CONTROLES.md). Ce guide est généré depuis le
 code avec `python -m hardaudit --doc`, il ne peut donc pas être en retard.
@@ -183,9 +200,10 @@ hardaudit/
   linux.py     contrôles Linux : lecture de fichiers sous une racine donnée
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
+  persistence.py  contrôles de persistance (démarrage, tâches planifiées, services, cron, systemd)
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         158 tests
+tests/         209 tests
 ```
 
 Trois choix de conception :
@@ -250,6 +268,13 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Script de correction : les commandes sont vérifiées par les tests (syntaxe,
   mode simulation sous PowerShell et sh), pas appliquées pour de vrai en CI. Les
   mesures « à la main » contiennent des `<compte>` ou `<service>` à remplacer.
+
+- Persistance : la signature est vérifiée sur le programme lancé, pas sur un
+  script passé en argument (un `.vbs` lancé par wscript est seulement signalé « à
+  vérifier » s'il est dans AppData ou ProgramData). Les unités systemd et tâches
+  cron fournies par les paquets (`/usr/lib/systemd`, `/lib`) ne sont pas relues.
+  Les questions PowerShell sont vérifiées sur le runner Windows de la CI, pas
+  encore sur un PC de joueur réel.
 
 ## Pistes
 

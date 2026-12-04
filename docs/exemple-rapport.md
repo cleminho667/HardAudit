@@ -6,7 +6,7 @@
 - Date : 2026-12-04
 - Profil : serveur (gravités adaptées à ce type de machine, option --profil)
 - Méthode : contrôles automatiques en lecture seule (hardaudit), aucune modification du système.
-- Résultat : **11/100 (niveau E)**, soit 0 contrôles conformes, 12 échecs, 10 points à surveiller, 0 contrôles non vérifiables.
+- Résultat : **15/100 (niveau E)**, soit 1 contrôles conformes, 13 échecs, 10 points à surveiller, 0 contrôles non vérifiables.
 
 ## 2. Risques identifiés
 
@@ -51,6 +51,12 @@
 - Gravité : Élevée (échec)
 - Constat : Aucun mécanisme de mise à jour automatique trouvé
 - Risque : La plupart des intrusions exploitent des failles déjà corrigées par l'éditeur. Installer les correctifs automatiquement réduit la fenêtre pendant laquelle la machine est vulnérable.
+
+### PERS-02 : Aucune tâche planifiée suspecte
+
+- Gravité : Élevée (échec)
+- Constat : Entrées suspectes : maj-systeme (root) (téléchargement exécuté directement). 1 tâche(s) cron, 0 script(s) cron.hourly/daily/weekly/monthly, 0 minuteur(s) systemd créé(s) par l'administrateur.
+- Risque : cron relance des commandes à heure fixe, souvent en root. Une tâche ajoutée par un attaquant, ou un script lancé par root mais modifiable par tous, donne un accès qui revient tout seul même après nettoyage.
 
 ### SSH-01 : Connexion SSH directe en root désactivée
 
@@ -153,6 +159,7 @@
 | NET-05 | Le constat nomme le programme derrière chaque port inhabituel. Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
 | NET-06 | Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, en lecture seule si possible, sans no_root_squash. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
 | PATCH-01 | Debian/Ubuntu : installer unattended-upgrades. RHEL/Fedora : dnf-automatic. | ISO 27001 A.12.6 |
+| PERS-02 | Examiner la tâche (crontab -l -u <compte>, /etc/cron.d), la retirer si elle n'est pas reconnue, et retirer le droit d'écriture « autres » sur les scripts lancés par root (chmod o-w <script>). | MITRE ATT&CK T1053.003 ; CIS Linux 5.1 |
 | SSH-01 | Dans /etc/ssh/sshd_config : PermitRootLogin no, puis recharger sshd. | CIS Linux 5.2 ; ISO 27001 A.9 |
 | SSH-02 | Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no. | CIS Linux 5.2 |
 | KERN-01 | sysctl -w kernel.randomize_va_space=2 et le fixer dans /etc/sysctl.d/. | CIS Linux 1.5 |
@@ -181,6 +188,7 @@ Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la g
 - [ ] NET-05 : Aucun service à risque en écoute sur le réseau (échec, gravité élevée)
 - [ ] NET-06 : Aucun partage réseau ouvert à tous (échec, gravité élevée)
 - [ ] PATCH-01 : Mises à jour de sécurité automatiques (échec, gravité élevée)
+- [ ] PERS-02 : Aucune tâche planifiée suspecte (échec, gravité élevée)
 - [ ] SSH-01 : Connexion SSH directe en root désactivée (échec, gravité élevée)
 - [ ] SSH-02 : Authentification SSH par clé plutôt que par mot de passe (échec, gravité élevée)
 - [ ] KERN-01 : ASLR activé au niveau maximal (échec, gravité moyenne)
@@ -203,7 +211,7 @@ Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la g
 
 ## 5. Conclusion
 
-12 échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. L'option --corrections produit un script qui reprend ces mesures, à relire puis à lancer soi-même. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
+13 échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. L'option --corrections produit un script qui reprend ces mesures, à relire puis à lancer soi-même. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
 
 ## 6. Annexes
 
@@ -213,4 +221,4 @@ Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la g
 
 ### Contrôles conformes
 
-- Aucun.
+- PERS-01 : Rien de suspect lancé au démarrage. Constat : Rien de suspect. 0 unité(s) systemd créée(s) par l'administrateur ou les utilisateurs, 0 ligne(s) dans rc.local, 0 lancement(s) automatique(s) de session.
