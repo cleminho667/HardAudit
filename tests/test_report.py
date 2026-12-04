@@ -32,9 +32,10 @@ def test_score_weights_severity():
     assert report_of(("A", "elevee", SKIP)).score == 0
 
 
-def test_findings_sorted_most_severe_first():
+def test_findings_sorted_failures_first_then_severity():
+    # Tous en 0-6 mois : les échecs d'abord (du plus grave au moins grave), puis les points à surveiller
     r = report_of(("A", "faible", FAIL), ("B", "critique", WARN), ("C", "critique", FAIL), ("D", "moyenne", PASS))
-    assert [f.id for f in r.findings] == ["C", "B", "A"]
+    assert [f.id for f in r.findings] == ["C", "A", "B"]
 
 
 def test_broken_check_does_not_stop_audit():
@@ -144,14 +145,14 @@ def test_cli_list(monkeypatch, capsys):
 
 # ---------------------------------------------------------------- Plan priorisé
 
-def test_failure_moves_one_step_earlier_in_plan():
+def test_every_failure_goes_first_in_plan():
     # Le premier rapport réel : un seul échec, de gravité moyenne, tombait en « 6-12 mois »
     # alors que la colonne « 0-6 mois » restait vide.
     r = report_of(("WIN-AUTH-03", "moyenne", FAIL), ("WIN-NET-04", "moyenne", WARN), ("X", "faible", FAIL))
     by_id = {x.id: x for x in r.results}
     assert by_id["WIN-AUTH-03"].horizon == "0-6 mois"
     assert by_id["WIN-NET-04"].horizon == "6-12 mois"
-    assert by_id["X"].horizon == "6-12 mois"
+    assert by_id["X"].horizon == "0-6 mois"              # même un échec de gravité faible
     assert [f.id for f in r.findings] == ["WIN-AUTH-03", "X", "WIN-NET-04"]   # échecs d'abord
     md = to_markdown(r)
     plan = md.split("## 4. Plan d'action priorisé")[1].split("## 5.")[0]

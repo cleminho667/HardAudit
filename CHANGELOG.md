@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 0.4.2
+
+- **Plan d'action : tout échec va en 0-6 mois**, quelle que soit sa gravité.
+  Avant, un échec n'avançait que d'un cran : avec `--profil perso`, l'échec sur la
+  longueur des mots de passe (abaissé en gravité faible) tombait en 6-12 mois et la
+  colonne 0-6 mois affichait « Rien à planifier ». La gravité ne fixe plus que la
+  période des points à surveiller. `--explain` et le guide indiquent « 0-6 mois en
+  cas d'échec » pour chaque contrôle.
+- 146 tests.
+
 ## 0.4.1
 
 - **Ports tenus par System** (WIN-NET-06) : quand un port appartient au processus
