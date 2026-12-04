@@ -12,6 +12,7 @@ import subprocess
 from functools import partial
 from typing import Callable
 
+from .common import judge_inactive, judge_listeners
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
 
 
@@ -158,6 +159,63 @@ def judge_inactivity(out: str) -> Verdict:
     return WARN, "Aucun verrouillage automatique imposé par stratégie (vérifier l'écran de veille)"
 
 
+def _rows(out: str, marker: str) -> list[list[str]] | None:
+    """Lignes « a;b;c » qui suivent un marqueur. None si le marqueur manque :
+    la commande n'a pas pu lister, ce qui n'est pas la même chose qu'une liste vide."""
+    lines = out.splitlines()
+    if not lines or lines[0].strip() != marker:
+        return None
+    return [line.strip().split(";") for line in lines[1:] if line.strip()]
+
+
+# Socle de tout Windows (RPC, partage de fichiers) : présents même sur un PC qui ne
+# partage rien, et couverts par WIN-NET-02 et WIN-NET-07. On ne les signale pas ici.
+_WINDOWS_BASE_PORTS = {("tcp", 135), ("tcp", 139), ("tcp", 445), ("udp", 137), ("udp", 138)}
+
+
+def judge_listeners_win(out: str) -> Verdict:
+    rows = _rows(out, "#ports")
+    if rows is None:
+        return SKIP, "Liste des ports en écoute illisible"
+    listeners = {(r[0].lower(), int(r[1])) for r in rows if len(r) >= 2 and r[1].isdigit()}
+    return judge_listeners(listeners, ignore=_WINDOWS_BASE_PORTS, note=" (hors socle Windows 135/139/445)")
+
+
+def judge_inactive_win(out: str) -> Verdict:
+    rows = _rows(out, "#comptes")
+    if rows is None:
+        return SKIP, "Liste des comptes locaux illisible"
+
+    def days(value: str) -> int | None:
+        return int(value) if value.lstrip("-").isdigit() else None
+    return judge_inactive([(r[0], days(r[1]), days(r[2])) for r in rows if len(r) >= 3])
+
+
+# Comptes qui désignent « n'importe qui », repérés par SID (les noms dépendent de la langue)
+_OPEN_SIDS = {"S-1-1-0": "Tout le monde", "S-1-5-7": "Anonyme", "S-1-5-32-546": "Invités"}
+
+
+def judge_shares(out: str) -> Verdict:
+    rows = _rows(out, "#partages")
+    if rows is None:
+        return SKIP, "Liste des partages illisible (droits administrateur requis)"
+    shares = {r[0] for r in rows if r}
+    write, read = [], []
+    for row in rows:
+        if len(row) < 3 or row[2] not in _OPEN_SIDS:
+            continue
+        name, right, sid = row[0], row[1].lower(), row[2]
+        entry = f"{name} ({_OPEN_SIDS[sid]} : {row[1]})"
+        (write if right in ("full", "change") else read).append(entry)
+    if write:
+        return FAIL, "Partages modifiables par tous : " + ", ".join(write)
+    if read:
+        return WARN, "Partages lisibles par tous (vérifier les droits NTFS) : " + ", ".join(read)
+    if not shares:
+        return PASS, "Aucun partage de dossier (hors partages administratifs)"
+    return PASS, f"{len(shares)} partage(s), tous restreints à des comptes précis"
+
+
 # --------------------------------------------------------------------------
 # Catalogue : fiche + question PowerShell + interprétation
 # --------------------------------------------------------------------------
@@ -201,6 +259,31 @@ _CHECKS: list[tuple[Spec, str, Callable[[str], Verdict]]] = [
        "Baseline Microsoft"),
      "(Get-NetFirewallProfile | Where-Object {$_.DefaultInboundAction -eq 'Allow'}).Name -join ','",
      expect_empty("Entrée bloquée par défaut sur tous les profils", "Profils qui autorisent tout en entrée")),
+    (S("WIN-NET-06", "Aucun service à risque en écoute sur le réseau", "Réseau", "elevee",
+       "Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. "
+       "Un serveur Telnet, FTP, une base de données ou un accès VNC ouvert au réseau sur un poste de travail est rarement voulu : "
+       "c'est souvent un logiciel installé pour un essai puis oublié.",
+       "Identifier le programme (Get-Process -Id (Get-NetTCPConnection -LocalPort <port>).OwningProcess), "
+       "puis le désinstaller, arrêter son service ou le restreindre à 127.0.0.1.",
+       "CIS Windows 5 ; ISO 27001 A.13.1"),
+     "'#ports'; "
+     "Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
+     "| ForEach-Object { 'tcp;' + $_.LocalPort }; "
+     "Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
+     "| ForEach-Object { 'udp;' + $_.LocalPort }",
+     judge_listeners_win),
+    (S("WIN-NET-07", "Aucun dossier partagé ouvert à tous", "Réseau", "elevee",
+       "Un dossier partagé avec « Tout le monde » en modification permet à n'importe quel utilisateur du réseau d'y déposer, "
+       "modifier ou chiffrer des fichiers : c'est ainsi que les rançongiciels s'étendent d'un poste à tout un service.",
+       "Retirer « Tout le monde », « Anonyme » et « Invités » des autorisations du partage "
+       "(Revoke-SmbShareAccess) et n'accorder l'accès qu'aux comptes ou groupes qui en ont besoin.",
+       "CIS Windows 2.3.10 ; ISO 27001 A.9.4"),
+     "'#partages'; "
+     "Get-SmbShare -Special $false -ErrorAction Stop | ForEach-Object { $n = $_.Name; "
+     "Get-SmbShareAccess -Name $n -ErrorAction Stop | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $a = $_; "
+     "try { $sid = (New-Object Security.Principal.NTAccount($a.AccountName)).Translate([Security.Principal.SecurityIdentifier]).Value } "
+     "catch { $sid = $a.AccountName }; $n + ';' + $a.AccessRight + ';' + $sid } }",
+     judge_shares),
     # --- Anti-malware -----------------------------------------------------
     (S("WIN-AV-01", "Protection antivirus en temps réel active", "Anti-malware", "critique",
        "La protection en temps réel analyse chaque fichier au moment où il est ouvert ou téléchargé. Sans elle, l'antivirus ne voit un fichier malveillant qu'au prochain scan manuel, donc trop tard.",
@@ -263,6 +346,17 @@ _CHECKS: list[tuple[Spec, str, Callable[[str], Verdict]]] = [
        "CIS Windows 2.3.7"),
      "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').InactivityTimeoutSecs",
      judge_inactivity),
+    (S("WIN-AUTH-07", "Aucun compte local inactif", "Comptes", "moyenne",
+       "Un compte qui ne sert plus (ancien utilisateur, compte de test, Administrateur intégré réactivé) garde ses droits et son mot de passe. "
+       "Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.",
+       "Désactiver les comptes inutilisés (Disable-LocalUser -Name <compte>) ou les supprimer.",
+       "CIS Windows 1.1 ; ISO 27001 A.9.2.6"),
+     "'#comptes'; $now = Get-Date; "
+     "Get-LocalUser -ErrorAction Stop | Where-Object { $_.Enabled -and $_.Name -ne $env:USERNAME -and $_.SID -notmatch '-(501|503|504)$' } "
+     "| ForEach-Object { $l = if ($_.LastLogon) { [int]($now - $_.LastLogon).TotalDays } else { '' }; "
+     "$p = if ($_.PasswordLastSet) { [int]($now - $_.PasswordLastSet).TotalDays } else { '' }; "
+     "$_.Name + ';' + $l + ';' + $p }",
+     judge_inactive_win),
     # --- Correctifs -------------------------------------------------------
     (S("WIN-PATCH-01", "Correctifs Windows récents", "Correctifs", "elevee",
        "Microsoft publie des correctifs de sécurité chaque mois. Un PC qui n'en a pas reçu depuis trois mois est vulnérable à des failles publiques et documentées.",

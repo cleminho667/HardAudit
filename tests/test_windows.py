@@ -35,6 +35,9 @@ The command completed successfully."""
 
 GOOD = {
     "WIN-NET-01": "", "WIN-NET-02": "False", "WIN-NET-03": "1;1", "WIN-NET-04": "0", "WIN-NET-05": "",
+    "WIN-NET-06": "#ports\ntcp;135\ntcp;445\ntcp;7680\nudp;5353\nudp;137",
+    "WIN-NET-07": "#partages\nEquipe;Change;S-1-5-21-111-222-333-1001",
+    "WIN-AUTH-07": "#comptes\nAdministrateur;12;300",
     "WIN-AV-01": "True", "WIN-AV-02": "0", "WIN-AV-03": "0", "WIN-AV-04": "True", "WIN-AV-05": "RequireAdmin",
     "WIN-AUTH-01": "1", "WIN-AUTH-02": "False",
     "WIN-AUTH-03": NET_ACCOUNTS_FR.format(length=12, lockout=10),
@@ -48,6 +51,9 @@ GOOD = {
 BAD = {
     "WIN-NET-01": ("Public", FAIL), "WIN-NET-02": ("True", FAIL), "WIN-NET-03": ("0;0", FAIL),
     "WIN-NET-04": ("", WARN), "WIN-NET-05": ("Private,Public", FAIL),
+    "WIN-NET-06": ("#ports\ntcp;135\ntcp;23", FAIL),
+    "WIN-NET-07": ("#partages\nPublic;Full;S-1-1-0", FAIL),
+    "WIN-AUTH-07": ("#comptes\ntest;;400", WARN),
     "WIN-AV-01": ("False", FAIL), "WIN-AV-02": ("3", WARN), "WIN-AV-03": ("30", FAIL),
     "WIN-AV-04": ("False", FAIL), "WIN-AV-05": ("Off", FAIL),
     "WIN-AUTH-01": ("0", FAIL), "WIN-AUTH-02": ("True", FAIL),
@@ -138,3 +144,34 @@ def test_powershell_v2_feature_states():
     assert judge("Disabled")[0] == PASS
     assert judge("Enabled")[0] == FAIL
     assert judge("NoAdmin")[0] == SKIP and judge("")[0] == SKIP
+
+
+def test_listeners_windows_base_ports_are_not_reported():
+    assert windows.judge_listeners_win("#ports\ntcp;135\ntcp;139\ntcp;445\nudp;137")[0] == PASS
+    status, evidence = windows.judge_listeners_win("#ports\ntcp;445\ntcp;3389\ntcp;5900")
+    assert status == WARN and "3389/tcp (Bureau à distance)" in evidence and "445" not in evidence.split(".")[0]
+    assert windows.judge_listeners_win("")[0] == SKIP          # liste impossible à obtenir
+
+
+@pytest.mark.parametrize("out,expected", [
+    ("#partages", PASS),                                          # aucun partage
+    ("#partages\nDocs;Read;S-1-1-0", WARN),                       # Tout le monde en lecture
+    ("#partages\nDocs;Change;S-1-5-32-546", FAIL),                # Invités en modification
+    ("#partages\nDocs;Read;S-1-5-7\nDocs;Full;S-1-1-0", FAIL),
+    ("#partages\nDocs;Full;S-1-5-32-544", PASS),                  # Administrateurs
+    ("Accès refusé", SKIP),
+])
+def test_share_permissions(out, expected):
+    assert windows.judge_shares(out)[0] == expected
+
+
+@pytest.mark.parametrize("out,expected", [
+    ("#comptes", PASS),                          # seul l'utilisateur courant est actif
+    ("#comptes\nclem2;5;40", PASS),
+    ("#comptes\nancien;120;400", WARN),          # plus de 90 jours sans connexion
+    ("#comptes\nnouveau;;10", PASS),             # jamais connecté mais créé il y a 10 jours
+    ("#comptes\ntest;;", PASS),                  # âge inconnu : dans le doute, on ne signale pas
+    ("", SKIP),
+])
+def test_inactive_local_accounts(out, expected):
+    assert windows.judge_inactive_win(out)[0] == expected
