@@ -3,6 +3,7 @@
     python docs/generer_exemples.py
 
 - Linux : une arborescence factice volontairement mal configurée (serveur-demo).
+- Le rapport Windows en profil perso montre un historique simulé de quatre audits.
 - Pour chacun, le script de correction que produirait --corrections.
 - Windows : des réponses PowerShell simulées, proches d'un vrai PC personnel
   (un site local lancé avec pythonw écoute sur 8080 et 8443).
@@ -21,7 +22,9 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parent
 sys.path.insert(0, str(DOCS.parent))
 
-from hardaudit import linux, profiles, remediation, windows  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+from hardaudit import history, linux, profiles, remediation, windows  # noqa: E402
 from hardaudit.core import run_checks  # noqa: E402
 from hardaudit.report import to_html, to_markdown  # noqa: E402
 
@@ -170,7 +173,13 @@ def windows_example() -> None:
         for name, suffix in (("entreprise", ""), ("perso", "-perso")):
             checks = profiles.apply(windows.checks(), profiles.get(name))
             report = run_checks(checks, "Windows 11 (réponses simulées)", "pc-demo", date=DATE, profile=name)
-            (DOCS / f"exemple-rapport-windows{suffix}.html").write_text(to_html(report), encoding="utf-8")
+            # Profil perso : un historique simulé, comme après quelques audits et corrections.
+            evolution = [history.Point(datetime(2026, 12, d, h, m), score, fails, warns, "0.4")
+                         for d, h, m, score, fails, warns in ((1, 18, 10, 88, 2, 4), (2, 20, 45, 93, 1, 3),
+                                                              (3, 19, 5, 97, 1, 2))]
+            evolution = evolution + [history.current_point(report, datetime(2026, 12, 4, 21, 30))] if suffix else None
+            (DOCS / f"exemple-rapport-windows{suffix}.html").write_text(to_html(report, history=evolution),
+                                                                         encoding="utf-8")
             if not suffix:
                 (DOCS / "exemple-rapport-windows.md").write_text(to_markdown(report), encoding="utf-8")
                 (DOCS / "exemple-corrections-windows.ps1").write_text(remediation.to_powershell(report),

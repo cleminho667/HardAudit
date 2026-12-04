@@ -181,16 +181,29 @@ class Comparison:
     new_checks: list[str] = field(default_factory=list)
     old_profile: str = "entreprise"
     new_profile: str = "entreprise"
+    old_when: str = ""   # date (et heure) de l'audit précédent, si elle est connue
 
     @property
     def delta(self) -> int:
         return self.new_score - self.old_score
 
 
+def _when_label(data: dict) -> str:
+    """« 04/12/2026 18:10 » depuis le champ time (historique) ou date (tout rapport JSON)."""
+    from datetime import datetime
+    for key, fmt in (("time", "%d/%m/%Y %H:%M"), ("date", "%d/%m/%Y")):
+        try:
+            return datetime.fromisoformat(data[key]).strftime(fmt)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return ""
+
+
 def compare(old: dict, new: Report) -> Comparison:
     before = {r["id"]: r["status"] for r in old.get("results", [])}
     cmp = Comparison(old_score=int(old.get("score", 0)), new_score=new.score,
-                     old_profile=old.get("profile", "entreprise"), new_profile=new.profile)
+                     old_profile=old.get("profile", "entreprise"), new_profile=new.profile,
+                     old_when=_when_label(old))
     bad = (FAIL, WARN)
     for r in new.results:
         label = f"{r.id} : {r.title}"
