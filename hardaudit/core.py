@@ -16,7 +16,7 @@ NA = "HORS_PROFIL"   # contrôle sans objet pour le profil choisi (--profil)
 STATUSES = (PASS, FAIL, WARN, SKIP, NA)
 # Un contrôle conforme peut quand même signaler quelque chose d'inhabituel à regarder
 # (ex. un programme inconnu en écoute) : sa preuve contient alors ce marqueur.
-REVIEW_MARK = "À examiner :"
+REVIEW_MARK = "À examiner"
 
 # Gravité -> (poids dans le score, horizon du plan d'action)
 SEVERITY = {

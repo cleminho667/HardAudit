@@ -92,8 +92,13 @@ WINDOWS_PORTS = "\n".join(
      "tcp;49667;1600;svchost.exe;Schedule;", "tcp;49668;2900;spoolsv.exe;Spooler;", "tcp;49669;880;services.exe;;",
      "udp;5353;2000;svchost.exe;Dnscache;", "udp;5355;2000;svchost.exe;Dnscache;", "udp;1900;3000;svchost.exe;SSDPSRV;",
      "udp;3702;3100;svchost.exe;FDResPub;", "udp;123;3200;svchost.exe;W32Time;", "udp;137;4;System;;", "udp;138;4;System;;",
-     "udp;500;3300;svchost.exe;IKEEXT;", "udp;4500;3300;svchost.exe;IKEEXT;"]
-    + [f"udp;{50000 + 7 * i};5000;msedge.exe;;C:\\Program Files\\msedge.exe --type=utility" for i in range(18)])
+     "udp;500;3300;svchost.exe;IKEEXT;", "udp;4500;3300;svchost.exe;IKEEXT;",
+     "tcp;12665;4;System;;"]
+    + [f"udp;{50000 + 7 * i};5000;msedge.exe;;C:\\Program Files\\msedge.exe --type=utility" for i in range(18)]
+    # Port tenu par System : Medal l'a inscrit auprès de http.sys, pour localhost seulement
+    + ["#httpsys", "Request queue name: Request queue is unnamed.", "    Processes:",
+       r"        ID: 4560, image: C:\Users\demo\AppData\Local\Medal\MedalEncoder.exe",
+       "    Registered URLs:", "        HTTP://LOCALHOST:12665/", "#fin"])
 
 NET_ACCOUNTS = """Durée après laquelle forcer la fermeture de session :  Jamais
 Durée de vie minimale du mot de passe (jours) :         0
