@@ -5,12 +5,15 @@ from __future__ import annotations
 import html
 import json
 
-from .core import FAIL, PASS, SEVERITY, SEVERITY_ORDER, SKIP, WARN, Comparison, Report, Spec
+from . import __version__, profiles
+from .core import (FAIL, HORIZONS, NA, PASS, SEVERITY, SEVERITY_ORDER, SKIP, WARN, Comparison, Report,
+                   Spec, horizon_for)
 
-HORIZONS = ("0-6 mois", "6-12 mois", "12+ mois")
-MARK = {PASS: "[ OK ]", FAIL: "[FAIL]", WARN: "[WARN]", SKIP: "[ -- ]"}
+MARK = {PASS: "[ OK ]", FAIL: "[FAIL]", WARN: "[WARN]", SKIP: "[ -- ]", NA: "[ NA ]"}
 SEV_LABEL = {"critique": "Critique", "elevee": "Élevée", "moyenne": "Moyenne", "faible": "Faible"}
-STATUS_LABEL = {PASS: "Conforme", FAIL: "Échec", WARN: "À surveiller", SKIP: "Non vérifiable"}
+STATUS_LABEL = {PASS: "Conforme", FAIL: "Échec", WARN: "À surveiller", SKIP: "Non vérifiable", NA: "Hors profil"}
+PLAN_NOTE = ("Un échec passe un cran plus tôt qu'un point à surveiller de même gravité ; "
+             "dans chaque période, les échecs viennent en premier.")
 
 
 def grade(score: int) -> str:
@@ -20,7 +23,17 @@ def grade(score: int) -> str:
 
 def _summary(report: Report) -> str:
     c = report.counts
-    return f"{c[PASS]} conformes, {c[FAIL]} échecs, {c[WARN]} à surveiller, {c[SKIP]} non vérifiables"
+    text = f"{c[PASS]} conformes, {c[FAIL]} échecs, {c[WARN]} à surveiller, {c[SKIP]} non vérifiables"
+    return text + (f", {c[NA]} hors profil" if c.get(NA) else "")
+
+
+def _profile_label(report: Report) -> str:
+    p = profiles.PROFILES.get(report.profile)
+    return p.label if p else report.profile
+
+
+def _plan_entry(r) -> str:
+    return f"{r.id} : {r.title} ({STATUS_LABEL[r.status].lower()}, gravité {SEV_LABEL[r.severity].lower()})"
 
 
 # ------------------------------------------------------------------ JSON
@@ -33,6 +46,7 @@ def to_json(report: Report) -> str:
 
 def to_text(report: Report, verbose: bool = False) -> str:
     lines = [f"Audit de durcissement : {report.hostname} ({report.system})",
+             f"Profil : {_profile_label(report)}",
              f"Score : {report.score}/100 (niveau {grade(report.score)})", ""]
     category = None
     for r in sorted(report.results, key=lambda r: r.category):
@@ -40,13 +54,20 @@ def to_text(report: Report, verbose: bool = False) -> str:
             category = r.category
             lines.append(f"== {category} ==")
         lines.append(f"{MARK[r.status]} {r.id}  {r.title}")
-        if r.status != PASS and r.evidence:
+        if r.evidence and (r.status != PASS or verbose or r.to_review):
             lines.append(f"         constat  : {r.evidence}")
         if r.status in (FAIL, WARN):
             if verbose:
                 lines.append(f"         pourquoi : {r.spec.why}")
             lines.append(f"         mesure   : {r.spec.fix}")
     lines += ["", _summary(report)]
+    if report.findings:
+        lines += ["", "Plan d'action priorisé :"]
+        for h in HORIZONS:
+            items = [r for r in report.findings if r.horizon == h]
+            if items:
+                lines.append(f"  {h}")
+                lines += [f"    - {_plan_entry(r)}" for r in items]
     if report.findings and not verbose:
         lines.append("Astuce : --verbose explique chaque écart, --explain <REF> détaille un contrôle.")
     return "\n".join(lines)
@@ -55,6 +76,9 @@ def to_text(report: Report, verbose: bool = False) -> str:
 def comparison_text(cmp: Comparison) -> str:
     sign = "+" if cmp.delta > 0 else ""
     lines = ["", f"Évolution depuis l'audit précédent : {cmp.old_score} -> {cmp.new_score} ({sign}{cmp.delta})"]
+    if cmp.old_profile != cmp.new_profile:
+        lines.append(f"Profils différents ({cmp.old_profile} puis {cmp.new_profile}) : "
+                     "les scores ne sont pas directement comparables.")
     for title, items in (("Corrigés", cmp.fixed), ("Régressions", cmp.regressed),
                          ("Toujours ouverts", cmp.still_open), ("Nouveaux contrôles", cmp.new_checks)):
         if items:
@@ -63,18 +87,40 @@ def comparison_text(cmp: Comparison) -> str:
     return "\n".join(lines)
 
 
+def _horizons(spec: Spec) -> str:
+    warn, fail = horizon_for(spec.severity, WARN), horizon_for(spec.severity, FAIL)
+    return warn if warn == fail else f"{warn}, {fail} en cas d'échec"
+
+
+def _profile_lines(spec: Spec) -> list[str]:
+    out = []
+    for p, adj in profiles.adjustments_for(spec.id):
+        change = "hors profil" if adj.severity is None else f"gravité {SEV_LABEL[adj.severity].lower()}"
+        out.append(f"{p.name} : {change} ({adj.reason})")
+    return out
+
+
 def explain(spec: Spec) -> str:
-    return "\n".join([
+    lines = [
         f"{spec.id} : {spec.title}",
-        f"Catégorie : {spec.category}   Gravité : {SEV_LABEL[spec.severity]}   Horizon : {spec.horizon}",
+        f"Catégorie : {spec.category}   Gravité : {SEV_LABEL[spec.severity]}   Horizon : {_horizons(spec)}",
         "", "Pourquoi c'est important :", f"  {spec.why}",
         "", "Comment corriger :", f"  {spec.fix}",
         "", f"Référence : {spec.reference or 'aucune'}",
-    ])
+    ]
+    adjusted = _profile_lines(spec)
+    if adjusted:
+        lines += ["", f"Selon le profil (--profil, {profiles.DEFAULT} par défaut) :"] + [f"  - {a}" for a in adjusted]
+    return "\n".join(lines)
 
 
-def catalog_text(specs: list[Spec]) -> str:
-    return "\n".join(f"{s.id:<13} {SEV_LABEL[s.severity]:<9} {s.title}" for s in specs)
+def catalog_text(specs: list[Spec], profile: profiles.Profile | None = None) -> str:
+    lines = []
+    for s in specs:
+        seen = profiles.adjust_spec(s, profile) if profile else s
+        sev = "Hors prof." if seen is None else SEV_LABEL[seen.severity]
+        lines.append(f"{s.id:<13} {sev:<10} {s.title}")
+    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ Markdown
@@ -88,9 +134,11 @@ def to_markdown(report: Report) -> str:
            "## 1. Introduction", "",
            f"- Système audité : {report.system}",
            f"- Date : {report.date}",
+           f"- Profil : {_profile_label(report)} (gravités adaptées à ce type de machine, option --profil)",
            "- Méthode : contrôles automatiques en lecture seule (hardaudit), aucune modification du système.",
            f"- Résultat : **{report.score}/100 (niveau {grade(report.score)})**, soit {c[PASS]} contrôles conformes, "
-           f"{c[FAIL]} échecs, {c[WARN]} points à surveiller, {c[SKIP]} contrôles non vérifiables.", "",
+           f"{c[FAIL]} échecs, {c[WARN]} points à surveiller, {c[SKIP]} contrôles non vérifiables"
+           + (f", {c[NA]} hors profil." if c.get(NA) else "."), "",
            "## 2. Risques identifiés", ""]
     if findings:
         for r in findings:
@@ -100,26 +148,39 @@ def to_markdown(report: Report) -> str:
                     f"- Risque : {r.spec.why}", ""]
     else:
         out += ["Aucun écart relevé sur les contrôles exécutés.", ""]
+    if report.to_review:
+        out += ["### Points à examiner (sans risque connu)", ""]
+        out += [f"- {r.id} : {r.evidence}" for r in report.to_review] + [""]
     out += ["## 3. Mesures recommandées", ""]
     if findings:
         out += ["| Réf. | Mesure | Référence |", "| --- | --- | --- |"]
         out += [f"| {r.id} | {r.spec.fix} | {r.spec.reference} |" for r in findings]
     else:
         out.append("Aucune mesure nécessaire.")
-    out += ["", "## 4. Plan d'action priorisé", ""]
+    out += ["", "## 4. Plan d'action priorisé", "", PLAN_NOTE, ""]
     for h in HORIZONS:
         out.append(f"### {h}")
-        out += [f"- [ ] {r.id} : {r.title}" for r in findings if r.horizon == h] or ["- Rien à planifier."]
+        out += [f"- [ ] {_plan_entry(r)}" for r in findings if r.horizon == h] or ["- Rien à planifier."]
         out.append("")
-    urgent = any(r.severity in ("critique", "elevee") for r in findings)
+    fails = report.by_status(FAIL)
+    serious = any(r.severity in ("critique", "elevee") for r in findings)
+    if fails:
+        verdict = (f"{len(fails)} échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. ")
+    elif serious:
+        verdict = "Les points à surveiller de gravité critique ou élevée sont à traiter en priorité. "
+    else:
+        verdict = "Aucun échec ni écart critique ou élevé n'a été relevé. "
     out += ["## 5. Conclusion", "",
-            ("Les écarts de gravité critique ou élevée sont à traiter en priorité. " if urgent
-             else "Aucun écart critique ou élevé n'a été relevé. ")
+            verdict
             + "Un nouvel audit après correction (option --compare) permet de mesurer la progression.", "",
             "## 6. Annexes", "", "### Contrôles non vérifiables", ""]
     out += [f"- {r.id} : {r.evidence}" for r in report.by_status(SKIP)] or ["- Aucun."]
+    if report.by_status(NA):
+        out += ["", "### Contrôles hors profil", ""]
+        out += [f"- {r.id} : {r.title}. {r.evidence}" for r in report.by_status(NA)]
     out += ["", "### Contrôles conformes", ""]
-    out += [f"- {r.id} : {r.title}" for r in report.by_status(PASS)] or ["- Aucun."]
+    out += [f"- {r.id} : {r.title}" + (f". Constat : {r.evidence}" if r.evidence else "")
+            for r in report.by_status(PASS)] or ["- Aucun."]
     return "\n".join(out) + "\n"
 
 
@@ -127,7 +188,14 @@ def catalog_markdown(sections: dict[str, list[Spec]]) -> str:
     """Documentation de tous les contrôles, générée depuis le code."""
     out = ["# Guide des contrôles", "",
            "Ce guide est généré depuis le code (`python -m hardaudit --doc`) : il est donc toujours à jour.",
-           "Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment corriger.", ""]
+           "Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment corriger.", "",
+           "## Profils", "",
+           "L'option `--profil` adapte les gravités au type de machine. Un contrôle hors profil "
+           "n'est pas exécuté et n'entre pas dans le score.", ""]
+    for p in profiles.PROFILES.values():
+        default = " (par défaut)" if p.name == profiles.DEFAULT else ""
+        out.append(f"- **{p.name}**{default} : {p.description} {len(p.adjustments)} contrôle(s) ajusté(s).")
+    out.append("")
     for system, specs in sections.items():
         out += [f"## {system} ({len(specs)} contrôles)", ""]
         category = None
@@ -136,10 +204,14 @@ def catalog_markdown(sections: dict[str, list[Spec]]) -> str:
                 category = s.category
                 out += [f"### {category}", ""]
             out += [f"#### {s.id} : {s.title}", "",
-                    f"- **Gravité** : {SEV_LABEL[s.severity]} (poids {SEVERITY[s.severity][0]}, horizon {s.horizon})",
+                    f"- **Gravité** : {SEV_LABEL[s.severity]} (poids {SEVERITY[s.severity][0]}, horizon {_horizons(s)})",
                     f"- **Pourquoi** : {s.why}",
                     f"- **Correction** : {s.fix}",
-                    f"- **Référence** : {s.reference}", ""]
+                    f"- **Référence** : {s.reference}"]
+            adjusted = _profile_lines(s)
+            if adjusted:
+                out.append("- **Selon le profil** : " + " ; ".join(adjusted))
+            out.append("")
     return "\n".join(out)
 
 
@@ -176,7 +248,7 @@ td,th{text-align:left;padding:8px 12px;border-top:1px solid var(--line);vertical
 .scroll{overflow-x:auto}footer{color:var(--muted);font-size:13px}
 @media print{body{background:#fff}.item,.col,.top{break-inside:avoid}}
 """
-_TONE = {PASS: "ok", FAIL: "fail", WARN: "warn", SKIP: "skip"}
+_TONE = {PASS: "ok", FAIL: "fail", WARN: "warn", SKIP: "skip", NA: "skip"}
 
 
 def to_html(report: Report, cmp: Comparison | None = None) -> str:
@@ -188,7 +260,8 @@ def to_html(report: Report, cmp: Comparison | None = None) -> str:
              f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
              f"<title>Audit de durcissement : {e(report.hostname)}</title><style>{_CSS}</style></head><body><main>",
              f"<header><h1>Audit de durcissement : {e(report.hostname)}</h1>"
-             f"<p class=\"meta\">{e(report.system)} · {e(report.date)} · contrôles en lecture seule</p></header>",
+             f"<p class=\"meta\">{e(report.system)} · {e(report.date)} · profil {e(_profile_label(report))}"
+             + (f" ({c[NA]} contrôles hors profil)" if c.get(NA) else "") + " · contrôles en lecture seule</p></header>",
              f"<section class=\"top\"><div class=\"gauge\" style=\"--p:{score};--g:{gauge}\"><div><span><b>{score}</b>"
              f"<small>sur 100 · niveau {grade(score)}</small></span></div></div><div class=\"tiles\">"]
     for status, label in ((PASS, "conformes"), (FAIL, "échecs"), (WARN, "à surveiller"), (SKIP, "non vérifiables")):
@@ -199,7 +272,10 @@ def to_html(report: Report, cmp: Comparison | None = None) -> str:
         sign = "+" if cmp.delta > 0 else ""
         parts.append(f"<section><h2>Évolution depuis l'audit précédent</h2><p>Score : {cmp.old_score} → {cmp.new_score} "
                      f"(<b>{sign}{cmp.delta}</b>). {len(cmp.fixed)} corrigé(s), {len(cmp.regressed)} régression(s), "
-                     f"{len(cmp.still_open)} toujours ouvert(s).</p></section>")
+                     f"{len(cmp.still_open)} toujours ouvert(s)."
+                     + (f" Attention : profil différent ({e(cmp.old_profile)} puis {e(cmp.new_profile)}), "
+                        "les scores ne sont pas directement comparables." if cmp.old_profile != cmp.new_profile else "")
+                     + "</p></section>")
 
     parts.append("<section><h2>Risques identifiés</h2></section>")
     if not report.findings:
@@ -213,10 +289,20 @@ def to_html(report: Report, cmp: Comparison | None = None) -> str:
             f"<h3>{e(r.title)}</h3><dl><dt>Constat</dt><dd>{e(r.evidence)}</dd><dt>Risque</dt><dd>{e(r.spec.why)}</dd>"
             f"<dt>Mesure</dt><dd>{e(r.spec.fix)}</dd><dt>Référence</dt><dd>{e(r.spec.reference)}</dd></dl></article>")
 
-    parts.append("<section><h2>Plan d'action priorisé</h2></section><div class=\"plan\">")
+    for r in report.to_review:
+        parts.append(
+            f"<article class=\"item\" style=\"--c:var(--accent)\"><div class=\"row\"><span class=\"ref\">{e(r.id)}</span>"
+            f"<span class=\"pill\" style=\"--c:var(--accent);--b:var(--skip-bg)\">À examiner</span></div>"
+            f"<h3>{e(r.title)}</h3><dl><dt>Constat</dt><dd>{e(r.evidence)}</dd>"
+            f"<dt>Pourquoi</dt><dd>Conforme, mais inhabituel : vérifier que ce programme doit être joignable depuis le réseau.</dd>"
+            f"</dl></article>")
+
+    parts.append(f"<section><h2>Plan d'action priorisé</h2><p class=\"meta\">{PLAN_NOTE}</p></section><div class=\"plan\">")
     for h in HORIZONS:
         items = [r for r in report.findings if r.horizon == h]
-        lis = "".join(f"<li>{e(r.id)} : {e(r.title)}</li>" for r in items) or "<li>Rien à planifier.</li>"
+        lis = "".join(f"<li><span class=\"pill\" style=\"--c:var(--{_TONE[r.status]});--b:var(--{_TONE[r.status]}-bg)\">"
+                      f"{STATUS_LABEL[r.status]}</span> {e(r.id)} : {e(r.title)}</li>" for r in items) \
+            or "<li>Rien à planifier.</li>"
         parts.append(f"<div class=\"col\"><h3>{h}</h3><ul>{lis}</ul></div>")
     parts.append("</div>")
 
@@ -231,3 +317,50 @@ def to_html(report: Report, cmp: Comparison | None = None) -> str:
     parts.append("</table></div><footer>Généré par hardaudit. Le score pondère chaque contrôle par sa gravité ; "
                  "les contrôles non vérifiables n'entrent pas dans le calcul.</footer></main></body></html>")
     return "".join(parts)
+
+
+# ------------------------------------------------------------------ SARIF
+
+# Échelle de GitHub et des outils SARIF : 9+ critique, 7+ élevée, 4+ moyenne, sinon faible.
+_SECURITY_SEVERITY = {"critique": "9.5", "elevee": "8.0", "moyenne": "5.5", "faible": "2.0"}
+
+
+def to_sarif(report: Report) -> str:
+    """Rapport au format SARIF 2.1.0, lu par les outils de suivi de vulnérabilités
+    (DefectDojo, visionneuse SARIF de VS Code, etc.). Seuls les écarts deviennent des résultats."""
+    findings = report.findings
+    rules, index = [], {}
+    for r in report.results:
+        index[r.id] = len(rules)
+        rules.append({
+            "id": r.id,
+            "name": r.id.replace("-", ""),
+            "shortDescription": {"text": r.title},
+            "fullDescription": {"text": r.spec.why},
+            "help": {"text": f"{r.spec.fix} (Référence : {r.spec.reference or 'aucune'})"},
+            "defaultConfiguration": {"level": "error" if r.severity in ("critique", "elevee") else "warning"},
+            "properties": {"category": r.category, "severity": r.severity,
+                           "security-severity": _SECURITY_SEVERITY[r.severity], "tags": ["security", r.category]},
+        })
+    results = [{
+        "ruleId": r.id,
+        "ruleIndex": index[r.id],
+        "level": "error" if r.status == FAIL else "warning",
+        "message": {"text": f"{r.title} : {r.evidence}"},
+        "locations": [{"logicalLocations": [{"name": report.hostname, "fullyQualifiedName": f"{report.hostname}/{r.id}",
+                                             "kind": "resource"}]}],
+        "properties": {"status": r.status, "horizon": r.horizon},
+    } for r in findings]
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {"name": "hardaudit", "version": __version__,
+                                "informationUri": "https://github.com/cleminho667/HardAudit", "rules": rules}},
+            "invocations": [{"executionSuccessful": True}],
+            "results": results,
+            "properties": {"hostname": report.hostname, "system": report.system, "date": report.date,
+                           "profile": report.profile, "score": report.score, "counts": report.counts},
+        }],
+    }
+    return json.dumps(sarif, ensure_ascii=False, indent=2)

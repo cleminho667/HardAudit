@@ -7,7 +7,10 @@ les comptes inactifs. Ces règles vivent ici pour rester identiques des deux cô
 
 from __future__ import annotations
 
-from .core import FAIL, PASS, WARN, Verdict
+import re
+from typing import Callable
+
+from .core import FAIL, PASS, REVIEW_MARK, WARN, Verdict
 
 # --------------------------------------------------------------------------
 # Services en écoute
@@ -46,26 +49,110 @@ SENSITIVE_PORTS = {
 }
 
 
-def judge_listeners(listeners: set[tuple[str, int]], ignore: set[tuple[str, int]] = frozenset(),
-                    note: str = "") -> Verdict:
-    """Juge les ports ouverts au réseau (hors boucle locale), sous forme {(proto, port)}."""
-    ports = sorted(listeners - set(ignore), key=lambda p: (p[1], p[0]))
+# Ports de découverte réseau présents sur presque toutes les machines (mDNS, LLMNR,
+# SSDP, WS-Discovery, client DHCP) : ouverts, mais attendus. LLMNR a son propre contrôle.
+DISCOVERY_PORTS = {("udp", 5353), ("udp", 5355), ("udp", 1900), ("udp", 3702),
+                   ("udp", 68), ("udp", 546)}
+
+# Programmes qui exécutent un script : le nom du script dit plus que celui de l'interpréteur.
+_INTERPRETERS = {"python", "pythonw", "py", "node", "java", "javaw", "ruby", "perl", "php", "php-cgi",
+                 "dotnet", "pwsh", "powershell", "bash", "sh", "deno", "bun", "wscript", "cscript"}
+_TAKES_VALUE = {"-cp", "-classpath", "-X", "-W", "--require", "-r"}
+
+Listeners = dict[tuple[str, int], str]   # (protocole, port) -> programme ("" si inconnu)
+
+
+def _basename(path: str) -> str:
+    return re.split(r"[\\/]", path.strip().strip('"'))[-1]
+
+
+def split_command_line(command: str) -> list[str]:
+    """Découpe une ligne de commande Windows (guillemets autour des chemins avec espaces)."""
+    return [quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', command)]
+
+
+def describe_program(name: str, args: list[str] | tuple[str, ...] = (), services: list[str] | tuple[str, ...] = ()) -> str:
+    """Nom lisible du programme derrière un port : « pythonw.exe (serveur.py) »,
+    « svchost.exe (TermService) », « sshd ». Chaîne vide si rien n'est connu."""
+    shown = name or (_basename(args[0]) if args else "")
+    if not shown:
+        return ""
+    detail = ""
+    services = sorted(s for s in services if s)
+    stem = re.sub(r"[\d.]+$", "", re.sub(r"\.exe$", "", shown.lower()))   # python3.11.exe -> python
+    if services:
+        detail = ", ".join(services[:3]) + (f" +{len(services) - 3}" if len(services) > 3 else "")
+    elif stem in _INTERPRETERS:
+        rest = iter(args[1:])
+        for arg in rest:
+            if arg in ("-m", "-jar"):          # module Python, archive Java
+                detail = _basename(next(rest, ""))
+                break
+            if arg in ("-c", "-e", "-Command"):  # code en ligne : pas de nom à montrer
+                break
+            if arg in _TAKES_VALUE:
+                next(rest, None)
+                continue
+            if arg.startswith("-"):
+                continue
+            detail = _basename(arg)
+            break
+    return f"{shown} ({detail})" if detail else shown
+
+
+def _port_label(p: tuple[str, int]) -> str:
+    name = CLEARTEXT_PORTS.get(p) or SENSITIVE_PORTS.get(p)
+    return f"{p[1]}/{p[0]}" + (f" ({name})" if name else "")
+
+
+def _by_program(ports: list[tuple[str, int]], listeners: Listeners, limit: int = 8) -> str:
+    """« pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp ; 3306/tcp (MySQL/MariaDB), programme non identifié »."""
+    groups: dict[str, list[str]] = {}
+    for p in ports:
+        groups.setdefault(listeners.get(p, ""), []).append(_port_label(p))
+    items = [f"{prog} sur {', '.join(labels)}" if prog else f"{', '.join(labels)}, programme non identifié"
+             for prog, labels in groups.items()]
+    more = f" ; et {len(items) - limit} autre(s)" if len(items) > limit else ""
+    return " ; ".join(items[:limit]) + more
+
+
+def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tuple[str, int]] = frozenset(),
+                    note: str = "", routine: Callable[[str, int, str], bool] | None = None,
+                    hint: str = "") -> Verdict:
+    """Juge les ports ouverts au réseau (hors boucle locale).
+
+    `listeners` associe (proto, port) au programme qui écoute (ou "" s'il est inconnu).
+    `routine(proto, port, programme)` reconnaît les ports habituels du système, comptés
+    mais pas détaillés, pour que les ports inhabituels ressortent au lieu d'être noyés.
+    `hint` s'ajoute quand des programmes n'ont pas pu être identifiés (droits).
+    """
+    if not isinstance(listeners, dict):
+        listeners = dict.fromkeys(listeners, "")
+    ports = sorted(set(listeners) - set(ignore), key=lambda p: (p[1], p[0]))
     if not ports:
         return PASS, "Aucun service en écoute sur le réseau" + note
 
-    def label(p: tuple[str, int]) -> str:
-        name = CLEARTEXT_PORTS.get(p) or SENSITIVE_PORTS.get(p)
-        return f"{p[1]}/{p[0]}" + (f" ({name})" if name else "")
+    cleartext = [p for p in ports if p in CLEARTEXT_PORTS]
+    sensitive = [p for p in ports if p in SENSITIVE_PORTS]
+    usual = [p for p in ports if p not in CLEARTEXT_PORTS and p not in SENSITIVE_PORTS
+             and (p in DISCOVERY_PORTS or (routine is not None and routine(p[0], p[1], listeners.get(p, ""))))]
+    unusual = [p for p in ports if p not in CLEARTEXT_PORTS and p not in SENSITIVE_PORTS and p not in usual]
 
-    cleartext = [label(p) for p in ports if p in CLEARTEXT_PORTS]
-    sensitive = [label(p) for p in ports if p in SENSITIVE_PORTS]
-    others = [label(p) for p in ports if p not in CLEARTEXT_PORTS and p not in SENSITIVE_PORTS]
     inventory = f"{len(ports)} port(s) ouvert(s) au réseau" + note
+    if usual:
+        inventory += f", dont {len(usual)} habituel(s) du système (découverte réseau, RPC, ports dynamiques)"
+    if any(not listeners.get(p) for p in cleartext + sensitive + unusual) and hint:
+        inventory += f". {hint}"
+    to_review = f"{REVIEW_MARK} {_by_program(unusual, listeners)}. " if unusual else ""
+
     if cleartext:
-        return FAIL, f"Service en clair ou sans authentification : {', '.join(cleartext)}. {inventory}"
+        return FAIL, (f"Service en clair ou sans authentification : {_by_program(cleartext, listeners)}. "
+                      f"{to_review}{inventory}")
     if sensitive:
-        return WARN, f"Service sensible exposé : {', '.join(sensitive)}. {inventory}"
-    return PASS, f"Aucun service à risque connu. {inventory} : {', '.join(others[:10])}"
+        return WARN, f"Service sensible exposé : {_by_program(sensitive, listeners)}. {to_review}{inventory}"
+    if unusual:
+        return PASS, f"Aucun service à risque connu. {to_review}{inventory}"
+    return PASS, f"Aucun service à risque connu, rien d'inhabituel. {inventory}"
 
 
 # --------------------------------------------------------------------------

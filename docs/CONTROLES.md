@@ -3,6 +3,14 @@
 Ce guide est généré depuis le code (`python -m hardaudit --doc`) : il est donc toujours à jour.
 Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment corriger.
 
+## Profils
+
+L'option `--profil` adapte les gravités au type de machine. Un contrôle hors profil n'est pas exécuté et n'entre pas dans le score.
+
+- **entreprise** (par défaut) : Référentiel complet (CIS, baselines Microsoft) : toutes les gravités telles que définies dans les fiches. 0 contrôle(s) ajusté(s).
+- **perso** : PC personnel hors domaine : les stratégies de groupe d'entreprise ne comptent plus, les réglages qui protègent surtout un réseau d'entreprise pèsent moins. 9 contrôle(s) ajusté(s).
+- **serveur** : Machine qui rend des services à d'autres : l'accès distant, les comptes et la journalisation pèsent plus, la navigation web moins. 9 contrôle(s) ajusté(s).
+
 ## Linux (23 contrôles)
 
 ### Accès distant
@@ -16,26 +24,29 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### SSH-02 : Authentification SSH par clé plutôt que par mot de passe
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un mot de passe peut être deviné par essais successifs, une clé SSH non. Couper l'authentification par mot de passe rend ces attaques par force brute inutiles.
 - **Correction** : Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no.
 - **Référence** : CIS Linux 5.2
+- **Selon le profil** : serveur : gravité élevée (un serveur SSH joignable reçoit des milliers d'essais de mots de passe par jour)
 
 #### SSH-03 : Nombre d'essais SSH limité
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Limiter les tentatives par connexion ralentit le devinage de mots de passe et rend les essais plus visibles dans les journaux.
 - **Correction** : Dans /etc/ssh/sshd_config : MaxAuthTries 4.
 - **Référence** : CIS Linux 5.2
+- **Selon le profil** : serveur : gravité moyenne (un serveur SSH joignable reçoit des milliers d'essais de mots de passe par jour)
 
 ### Comptes
 
 #### AUTH-01 : Expiration des mots de passe définie
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Un mot de passe qui n'expire jamais reste valable des années après une fuite. Une durée de vie maximale limite le temps pendant lequel un mot de passe volé est utilisable.
 - **Correction** : Dans /etc/login.defs : PASS_MAX_DAYS 365 (ou moins selon la politique).
 - **Référence** : ISO 27001 A.9.4
+- **Selon le profil** : perso : hors profil (les recommandations actuelles (NIST SP 800-63B, ANSSI) déconseillent l'expiration forcée des mots de passe sans signe de compromission)
 
 #### AUTH-02 : Un seul compte avec l'UID 0
 
@@ -53,24 +64,25 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### AUTH-04 : Pas de sudo sans mot de passe
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Avec NOPASSWD, quiconque prend la main sur la session de l'utilisateur devient administrateur sans obstacle. Redemander le mot de passe garde une barrière entre le compte et les droits root.
 - **Correction** : Retirer NOPASSWD des règles sudoers qui n'en ont pas un besoin justifié.
 - **Référence** : Principe du moindre privilège (LAA module 1)
 
 #### AUTH-05 : Masque de création de fichiers restrictif
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Le umask fixe les droits par défaut des nouveaux fichiers. Avec 022, tout ce qu'un utilisateur crée est lisible par les autres comptes de la machine.
 - **Correction** : Dans /etc/login.defs : UMASK 027.
 - **Référence** : CIS Linux 5.4
 
 #### AUTH-06 : Aucun compte utilisateur inactif
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
 - **Correction** : Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd.
 - **Référence** : CIS Linux 5.4.1 ; ISO 27001 A.9.2.6
+- **Selon le profil** : perso : gravité faible (peu de comptes sur un PC personnel, et pas de départs de salariés à suivre) ; serveur : gravité élevée (un compte oublié sur un serveur donne accès aux services et aux données de tous)
 
 ### Correctifs
 
@@ -99,7 +111,7 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### FILE-03 : /tmp isolé avec nosuid et nodev
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : /tmp est le dossier où tout le monde peut écrire. Les options nosuid et nodev empêchent d'y déposer un programme qui s'exécuterait avec des droits élevés.
 - **Correction** : Monter /tmp sur une partition ou un tmpfs avec les options nosuid,nodev.
 - **Référence** : CIS Linux 1.1
@@ -108,30 +120,31 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### LOG-01 : Journal d'audit système (auditd)
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Sans journal d'audit, impossible de reconstituer après coup qui a modifié quoi. C'est la base de la détection et de l'analyse d'incident.
 - **Correction** : Installer et activer auditd.
 - **Référence** : ISO 27001 A.12.4
+- **Selon le profil** : perso : hors profil (un journal d'audit sert à une équipe qui le surveille ; sur un PC personnel personne ne le lit) ; serveur : gravité moyenne (sur un serveur, les journaux sont la base de l'analyse d'incident)
 
 ### Noyau
 
 #### KERN-01 : ASLR activé au niveau maximal
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : L'ASLR place les programmes à des adresses mémoire aléatoires, ce qui fait échouer une grande partie des exploitations de bugs mémoire.
 - **Correction** : sysctl -w kernel.randomize_va_space=2 et le fixer dans /etc/sysctl.d/.
 - **Référence** : CIS Linux 1.5
 
 #### KERN-02 : Journal du noyau réservé aux administrateurs
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Le journal du noyau (dmesg) révèle des adresses mémoire et des détails matériels utiles pour préparer une attaque.
 - **Correction** : sysctl -w kernel.dmesg_restrict=1.
 - **Référence** : CIS Linux 1.5
 
 #### KERN-03 : Pas de core dump pour les programmes privilégiés
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Un core dump est une copie de la mémoire d'un programme planté. Celui d'un programme privilégié peut contenir des mots de passe ou des clés.
 - **Correction** : sysctl -w fs.suid_dumpable=0.
 - **Référence** : CIS Linux 1.5
@@ -140,7 +153,7 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### NET-01 : Routage IP désactivé
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Un poste qui route les paquets peut servir de passerelle entre deux réseaux censés être séparés. Normal sur un routeur, un hôte Docker ou un VPN, pas ailleurs.
 - **Correction** : sysctl -w net.ipv4.ip_forward=0 (sauf besoin justifié).
 - **Référence** : CIS Linux 3.1
@@ -154,14 +167,14 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### NET-03 : Redirections ICMP refusées
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Une redirection ICMP dit à la machine « passe plutôt par ce routeur ». Un attaquant sur le réseau local peut s'en servir pour détourner le trafic vers lui.
 - **Correction** : sysctl -w net.ipv4.conf.all.accept_redirects=0.
 - **Référence** : CIS Linux 3.2
 
 #### NET-04 : Protection SYN cookies active
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Les SYN cookies permettent de continuer à accepter des connexions pendant une inondation de demandes de connexion (SYN flood), une attaque par déni de service classique.
 - **Correction** : sysctl -w net.ipv4.tcp_syncookies=1.
 - **Référence** : CIS Linux 3.2
@@ -170,7 +183,7 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Les protocoles en clair (Telnet, FTP) laissent passer les mots de passe lisibles, et certaines bases (Redis, Memcached) répondent à n'importe qui sans authentification.
-- **Correction** : Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP.
+- **Correction** : Le constat nomme le programme derrière chaque port inhabituel. Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP.
 - **Référence** : CIS Linux 2.2 ; ISO 27001 A.13.1
 
 #### NET-06 : Aucun partage réseau ouvert à tous
@@ -186,10 +199,11 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### WIN-NET-03 : Bureau à distance désactivé ou protégé par NLA
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le Bureau à distance (RDP) permet de piloter le PC par le réseau : c'est une cible très prisée. NLA oblige à s'authentifier avant même que l'écran de connexion s'affiche, ce qui bloque une partie des attaques.
 - **Correction** : Désactiver le Bureau à distance s'il est inutile, sinon exiger l'authentification au niveau du réseau.
 - **Référence** : CIS Windows 18.9
+- **Selon le profil** : serveur : gravité élevée (sur un serveur, le Bureau à distance est la porte d'administration, donc la première visée)
 
 ### Anti-malware
 
@@ -202,7 +216,7 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### WIN-AV-02 : Aucune exclusion antivirus sur un dossier
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un dossier exclu n'est jamais analysé : c'est un angle mort. Les logiciels malveillants cherchent justement à s'y installer ou à en créer un.
 - **Correction** : Passer en revue chaque exclusion et supprimer celles qui ne sont pas justifiées.
 - **Référence** : Baseline Microsoft
@@ -223,10 +237,11 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### WIN-AV-05 : Filtre SmartScreen actif
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : SmartScreen vérifie la réputation des programmes téléchargés et prévient avant de lancer un exécutable inconnu ou signalé.
 - **Correction** : Sécurité Windows > Contrôle des applications et du navigateur > Protection fondée sur la réputation.
 - **Référence** : Baseline Microsoft
+- **Selon le profil** : serveur : gravité faible (on ne navigue pas et on ne télécharge pas de programmes depuis un serveur)
 
 ### Comptes
 
@@ -239,45 +254,48 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### WIN-AUTH-02 : Compte Invité désactivé
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le compte Invité permet d'ouvrir une session sans mot de passe. Désactivé par défaut, il ne doit pas être réactivé.
 - **Correction** : Disable-LocalUser sur le compte invité.
 - **Référence** : CIS Windows 2.3.1
 
 #### WIN-AUTH-03 : Longueur minimale des mots de passe
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Si Windows accepte un mot de passe vide ou de 4 caractères, quelqu'un finira par en choisir un. Imposer une longueur minimale est la règle la plus efficace contre le devinage.
 - **Correction** : net accounts /minpwlen:12
 - **Référence** : CIS Windows 1.1 ; ISO 27001 A.9.4
+- **Selon le profil** : perso : gravité faible (avec un compte Microsoft ou Windows Hello, la stratégie locale de longueur de mot de passe ne s'applique pas à la connexion)
 
 #### WIN-AUTH-04 : Verrouillage du compte après plusieurs échecs
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Sans verrouillage, on peut essayer des milliers de mots de passe à la suite sur un compte. Un blocage temporaire après quelques échecs rend ce devinage impraticable.
 - **Correction** : net accounts /lockoutthreshold:10
 - **Référence** : CIS Windows 1.2
 
 #### WIN-AUTH-05 : Peu de comptes administrateurs
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Chaque compte administrateur est une porte vers le contrôle total du PC. Moins il y en a, moins il y a de mots de passe critiques à protéger : c'est le principe du moindre privilège.
 - **Correction** : Retirer du groupe Administrateurs les comptes qui n'en ont pas besoin au quotidien.
 - **Référence** : Principe du moindre privilège (LAA module 1)
 
 #### WIN-AUTH-06 : Verrouillage automatique de la session
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Un PC laissé ouvert et sans surveillance donne accès à tout ce que la session peut faire. Le verrouillage automatique limite cette fenêtre à quelques minutes.
 - **Correction** : Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins.
 - **Référence** : CIS Windows 2.3.7
+- **Selon le profil** : perso : hors profil (réglage de stratégie de groupe pensé pour un parc géré ; sur un PC personnel le verrouillage se règle dans Paramètres > Comptes > Options de connexion, que ce contrôle ne lit pas)
 
 #### WIN-AUTH-07 : Aucun compte local inactif
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un compte qui ne sert plus (ancien utilisateur, compte de test, Administrateur intégré réactivé) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
 - **Correction** : Désactiver les comptes inutilisés (Disable-LocalUser -Name <compte>) ou les supprimer.
 - **Référence** : CIS Windows 1.1 ; ISO 27001 A.9.2.6
+- **Selon le profil** : perso : gravité faible (peu de comptes sur un PC personnel, et pas de départs de salariés à suivre) ; serveur : gravité élevée (un compte oublié sur un serveur donne accès aux services et aux données de tous)
 
 ### Correctifs
 
@@ -299,7 +317,7 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### WIN-DATA-01 : Disque système chiffré (BitLocker)
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Sans chiffrement, il suffit de démonter le disque ou de démarrer sur une clé USB pour lire tous les fichiers, mot de passe Windows ou pas. BitLocker rend le disque illisible hors du PC.
 - **Correction** : Activer BitLocker (ou le chiffrement de l'appareil) sur le lecteur système.
 - **Référence** : ISO 27001 A.10 ; donnée au repos (LAA module 2)
@@ -308,40 +326,42 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### WIN-LOG-01 : Journalisation des scripts PowerShell
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Cette option enregistre dans le journal Windows le contenu des scripts PowerShell exécutés. Après un incident, c'est souvent la seule trace de ce qui a réellement été lancé.
 - **Correction** : Stratégie : Composants Windows > Windows PowerShell > Activer la journalisation de blocs de scripts.
 - **Référence** : ISO 27001 A.12.4
+- **Selon le profil** : perso : hors profil (ces journaux servent à une équipe qui les surveille ; sur un PC personnel personne ne les lit) ; serveur : gravité moyenne (sur un serveur, les journaux sont la base de l'analyse d'incident)
 
 ### Protection du système
 
 #### WIN-SYS-01 : Démarrage sécurisé (Secure Boot) actif
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le Secure Boot vérifie que ce qui démarre avant Windows est signé et n'a pas été modifié. Il bloque les logiciels malveillants qui s'installent sous le système pour être invisibles.
 - **Correction** : Activer le Secure Boot dans le BIOS/UEFI de la carte mère.
 - **Référence** : Baseline Microsoft
 
 #### WIN-SYS-02 : Protection du processus d'authentification (LSA)
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le processus LSASS garde en mémoire les secrets de connexion des sessions ouvertes. La protection LSA interdit aux autres programmes de lire sa mémoire.
 - **Correction** : Sécurité Windows > Sécurité de l'appareil > Isolation du noyau > Protection de l'autorité de sécurité locale.
 - **Référence** : Baseline Microsoft
 
 #### WIN-SYS-03 : PowerShell 2.0 désinstallé
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : PowerShell 2.0 est une ancienne version sans les protections modernes (journalisation, analyse antivirus des scripts). Tant qu'elle est installée, un script peut la demander pour passer sous les radars.
 - **Correction** : Disable-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root
 - **Référence** : CIS Windows 18.9
 
 #### WIN-SYS-04 : Exécution automatique des supports amovibles désactivée
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
 - **Pourquoi** : Avec l'exécution automatique, brancher une clé USB peut suffire à lancer un programme. La désactiver oblige à ouvrir le contenu volontairement.
 - **Correction** : Stratégie « Désactiver l'exécution automatique » sur tous les lecteurs (NoDriveTypeAutoRun = 255).
 - **Référence** : CIS Windows 18.9
+- **Selon le profil** : perso : hors profil (réglage de stratégie de groupe pensé pour un parc géré ; depuis Windows 7, l'exécution automatique ne lance plus de programme depuis une clé USB) ; serveur : hors profil (on ne branche pas de clé USB sur un serveur au quotidien)
 
 ### Réseau
 
@@ -361,10 +381,11 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 #### WIN-NET-04 : Résolution de noms LLMNR désactivée
 
-- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Quand le DNS ne connaît pas un nom, Windows demande à tout le réseau local « qui est ce nom ? » via LLMNR. N'importe quelle machine peut répondre « c'est moi » et recevoir ainsi des tentatives de connexion qui ne lui étaient pas destinées.
 - **Correction** : Stratégie : Configuration ordinateur > Modèles d'administration > Réseau > Client DNS > Désactiver la résolution de noms multidiffusion.
 - **Référence** : Protocole à risque (cours RIA)
+- **Selon le profil** : perso : gravité faible (LLMNR sert surtout à un attaquant présent sur un réseau d'entreprise ; le risque demeure sur un Wi-Fi public, d'où une gravité faible plutôt que nulle)
 
 #### WIN-NET-05 : Pare-feu : connexions entrantes bloquées par défaut
 
@@ -377,7 +398,7 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Un serveur Telnet, FTP, une base de données ou un accès VNC ouvert au réseau sur un poste de travail est rarement voulu : c'est souvent un logiciel installé pour un essai puis oublié.
-- **Correction** : Identifier le programme (Get-Process -Id (Get-NetTCPConnection -LocalPort <port>).OwningProcess), puis le désinstaller, arrêter son service ou le restreindre à 127.0.0.1.
+- **Correction** : Le constat nomme le programme derrière chaque port inhabituel. S'il est inutile, le désinstaller ou arrêter son service ; s'il sert uniquement sur ce PC, le faire écouter sur 127.0.0.1.
 - **Référence** : CIS Windows 5 ; ISO 27001 A.13.1
 
 #### WIN-NET-07 : Aucun dossier partagé ouvert à tous

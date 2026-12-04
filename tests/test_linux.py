@@ -175,7 +175,7 @@ def test_listeners_ignore_loopback_and_connected_udp(tmp_path):
         "proc/net/udp": proc_net(("00000000:14E9", "00000000:0000", "07"),       # mDNS
                                  ("0F02000A:A3D1", "08080808:0035", "07")),      # client DNS connecté
     })
-    assert linux.network_listeners(root) == {("tcp", 22), ("udp", 5353)}
+    assert set(linux.network_listeners(root)) == {("tcp", 22), ("udp", 5353)}
     assert linux.listening_services(root)[0] == PASS
 
 
@@ -194,6 +194,32 @@ def test_listeners_ipv6_any_address(tmp_path):
 def test_listener_classification(tmp_path, entry, expected):
     root = make_root(tmp_path, {"proc/net/tcp": proc_net(entry)})
     assert linux.listening_services(root)[0] == expected
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="liens symboliques /proc propres à Linux")
+def test_listener_program_found_through_proc_fd(tmp_path):
+    # proc_net() numérote les inodes 1000, 1001... : le site écoute via le socket 1000
+    root = make_root(tmp_path, {
+        "proc/net/tcp": proc_net(("00000000:1F90", "00000000:0000", "0A"),       # 8080, programme connu
+                                 ("00000000:2328", "00000000:0000", "0A")),      # 9000, processus d'un autre compte
+        "proc/4242/cmdline": "/usr/bin/python3\0/home/clem/site/serveur.py\0--port\08080\0",
+        "proc/4242/comm": "python3\n",
+        "proc/77/comm": "inconnu\n",
+    })
+    (root / "proc/4242/fd").mkdir()
+    os.symlink("socket:[1000]", root / "proc/4242/fd/3")
+    os.symlink("/dev/null", root / "proc/4242/fd/0")
+    listeners = linux.network_listeners(root)
+    assert listeners == {("tcp", 8080): "python3 (serveur.py)", ("tcp", 9000): ""}
+    status, evidence = linux.listening_services(root)
+    assert status == PASS and "python3 (serveur.py) sur 8080/tcp" in evidence
+    assert "9000/tcp, programme non identifié" in evidence and "sudo" in evidence
+
+
+def test_udp_dynamic_ports_are_not_detailed(tmp_path):
+    root = make_root(tmp_path, {"proc/net/udp": proc_net(("00000000:A3D1", "00000000:0000", "07"))})
+    status, evidence = linux.listening_services(root)
+    assert status == PASS and "rien d'inhabituel" in evidence and "41937" not in evidence
 
 
 def test_proc_net_address_decoding():

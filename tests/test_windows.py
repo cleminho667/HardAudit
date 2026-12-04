@@ -153,6 +153,52 @@ def test_listeners_windows_base_ports_are_not_reported():
     assert windows.judge_listeners_win("")[0] == SKIP          # liste impossible à obtenir
 
 
+# Réponse proche du premier audit réel : 41 ports, dont un site local en Python.
+REAL_PC_PORTS = "\n".join(
+    ["#ports",
+     r'tcp;8080;4242;pythonw.exe;;"C:\Users\c\AppData\Local\Python\pythonw.exe" "C:\Users\c\site\serveur.py"',
+     r'tcp;8443;4242;pythonw.exe;;"C:\Users\c\AppData\Local\Python\pythonw.exe" "C:\Users\c\site\serveur.py"',
+     "tcp;135;1100;svchost.exe;RpcEptMapper,RpcSs;", "tcp;445;4;System;;",
+     "tcp;5040;6000;svchost.exe;CDPSvc;", "tcp;7680;7000;svchost.exe;DoSvc;",
+     "tcp;49664;900;lsass.exe;;", "tcp;49665;800;wininit.exe;;", "tcp;49666;1500;svchost.exe;EventLog;",
+     "tcp;49667;1600;svchost.exe;Schedule;", "tcp;49668;2900;spoolsv.exe;Spooler;", "tcp;49669;880;services.exe;;",
+     "udp;5353;2000;svchost.exe;Dnscache;", "udp;5355;2000;svchost.exe;Dnscache;", "udp;1900;3000;svchost.exe;SSDPSRV;",
+     "udp;3702;3100;svchost.exe;FDResPub;", "udp;123;3200;svchost.exe;W32Time;", "udp;137;4;System;;",
+     "udp;500;3300;svchost.exe;IKEEXT;", "udp;4500;3300;svchost.exe;IKEEXT;"]
+    + [f"udp;{50000 + i};5000;chrome.exe;;C:\\chrome.exe --type=utility" for i in range(21)])
+
+
+def test_real_pc_ports_point_at_the_python_site():
+    listeners = windows.parse_listeners_win(REAL_PC_PORTS)
+    assert listeners[("tcp", 8080)] == "pythonw.exe (serveur.py)"
+    assert listeners[("tcp", 7680)] == "svchost.exe (DoSvc)"
+    status, evidence = windows.judge_listeners_win(REAL_PC_PORTS)
+    assert status == PASS
+    assert evidence.startswith("Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp.")
+    assert "38 port(s) ouvert(s)" in evidence and "dont 36 habituel(s)" in evidence
+    assert "chrome" not in evidence and "49664" not in evidence and "administrateur" not in evidence
+
+
+def test_listener_program_details():
+    # IPv4 et IPv6 sur le même port : la ligne qui nomme le programme l'emporte
+    out = "#ports\ntcp;3389;0;;;\ntcp;3389;1234;svchost.exe;TermService;"
+    status, evidence = windows.judge_listeners_win(out)
+    assert status == WARN and "svchost.exe (TermService) sur 3389/tcp (Bureau à distance)" in evidence
+    # port RPC dynamique ouvert par un programme qui n'est pas du système : à examiner
+    status, evidence = windows.judge_listeners_win("#ports\ntcp;50123;77;agent.exe;;C:\\agent.exe")
+    assert "À examiner : agent.exe sur 50123/tcp" in evidence
+    # sans droits, le nom manque : on le dit, avec le conseil
+    evidence = windows.judge_listeners_win("#ports\ntcp;9000;66;;;")[1]
+    assert "programme non identifié" in evidence and "administrateur" in evidence
+
+
+def test_listeners_command_avoids_double_quotes():
+    # powershell.exe -Command reçoit la commande comme un argument : des guillemets doubles
+    # imbriqués y sont mal transmis par Windows. La commande n'en contient donc aucun.
+    command = next(c for s, c, _ in windows._CHECKS if s.id == "WIN-NET-06")
+    assert '"' not in command and "OwningProcess" in command and "CommandLine" in command
+
+
 @pytest.mark.parametrize("out,expected", [
     ("#partages", PASS),                                          # aucun partage
     ("#partages\nDocs;Read;S-1-1-0", WARN),                       # Tout le monde en lecture

@@ -10,12 +10,12 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import __version__, linux, windows
+from . import __version__, linux, profiles, windows
 from .core import FAIL, Spec, compare, run_checks
 from .report import (catalog_markdown, catalog_text, comparison_text, explain,
-                     to_html, to_json, to_markdown, to_text)
+                     to_html, to_json, to_markdown, to_sarif, to_text)
 
-EXT_FORMAT = {".md": "md", ".json": "json", ".html": "html", ".htm": "html", ".txt": "text"}
+EXT_FORMAT = {".md": "md", ".json": "json", ".html": "html", ".htm": "html", ".txt": "text", ".sarif": "sarif"}
 
 
 def _catalogs() -> dict[str, list[Spec]]:
@@ -26,9 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="hardaudit",
         description="Audit de durcissement en lecture seule (Linux et Windows).",
-        epilog="Exemples : hardaudit -o rapport.html | hardaudit --format json -o avant.json | "
-               "hardaudit --compare avant.json | hardaudit --explain WIN-NET-02")
-    p.add_argument("--format", choices=("text", "md", "json", "html"),
+        epilog="Exemples : hardaudit -o rapport.html | hardaudit --profil perso | hardaudit -o avant.json | "
+               "hardaudit --compare avant.json | hardaudit -o audit.sarif | hardaudit --explain WIN-NET-02")
+    p.add_argument("--profil", "--profile", dest="profile", choices=tuple(profiles.PROFILES), default=profiles.DEFAULT,
+                   help="type de machine : entreprise (défaut, référentiel complet), perso (PC personnel), "
+                        "serveur. Adapte la gravité des contrôles")
+    p.add_argument("--format", choices=("text", "md", "json", "html", "sarif"),
                    help="format de sortie (déduit de l'extension de -o, sinon text)")
     p.add_argument("-o", "--output", type=Path, help="écrire le rapport dans ce fichier")
     p.add_argument("-v", "--verbose", action="store_true", help="expliquer chaque écart dans le terminal")
@@ -77,8 +80,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Système non pris en charge : {system}", file=sys.stderr)
         return 2
 
+    profile = profiles.get(args.profile)
     if args.list:
-        print(catalog_text(catalogs[system]))
+        print(catalog_text(catalogs[system], profile))
         return 0
 
     old = None
@@ -94,8 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         checks, workers = linux.checks(args.root), 1
 
-    report = run_checks(checks, system=f"{system} {platform.release()}",
-                        hostname=socket.gethostname(), date=date.today().isoformat(), workers=workers)
+    report = run_checks(profiles.apply(checks, profile), system=f"{system} {platform.release()}",
+                        hostname=socket.gethostname(), date=date.today().isoformat(), workers=workers,
+                        profile=profile.name)
     cmp = compare(old, report) if old is not None else None
 
     fmt = args.format or (EXT_FORMAT.get(args.output.suffix.lower(), "text") if args.output else "text")
@@ -105,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
         text = to_html(report, cmp)
     elif fmt == "md":
         text = to_markdown(report)
+    elif fmt == "sarif":
+        text = to_sarif(report)
     else:
         text = to_json(report)
 
