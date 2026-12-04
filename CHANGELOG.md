@@ -1,5 +1,24 @@
 # Journal des modifications
 
+## 0.5.0
+
+- **Script de correction** (`--corrections corrections.ps1`, ou `.sh` sous Linux ;
+  aussi `-o corrections.ps1`) : HardAudit reste en lecture seule mais écrit un
+  script commenté qui reprend chaque écart dans l'ordre du plan d'action (constat,
+  pourquoi, commande). L'utilisateur le relit et le lance lui-même.
+  - Les mesures sûres sont prêtes, chacune après confirmation (o/N) ; les mesures
+    qui peuvent couper un accès ou faire perdre des données (mot de passe SSH,
+    administrateurs, BitLocker, sudoers, routage IP…) restent en commentaire.
+  - Mode simulation (`-Simulation`, `--simulation`) qui affiche sans rien changer ;
+    bilan appliquées / sautées / en échec à la fin.
+  - Windows : fichier en UTF-8 avec BOM (lu correctement par PowerShell 5), clés de
+    registre créées seulement si elles manquent. Linux : sauvegarde des fichiers
+    modifiés en `.avant-hardaudit`, sshd vérifié (`sshd -t`) avant rechargement.
+  - `--explain` et le guide indiquent si la correction de chaque contrôle est
+    prête ou à faire à la main. Exemples dans `docs/`.
+- 158 tests (12 nouveaux, dont l'analyse syntaxique et l'exécution en simulation
+  du script PowerShell sur la CI).
+
 ## 0.4.2
 
 - **Plan d'action : tout échec va en 0-6 mois**, quelle que soit sa gravité.

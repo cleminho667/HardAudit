@@ -10,16 +10,24 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import __version__, linux, profiles, windows
+from . import __version__, linux, profiles, remediation, windows
 from .core import FAIL, Spec, compare, run_checks
 from .report import (catalog_markdown, catalog_text, comparison_text, explain,
                      to_html, to_json, to_markdown, to_sarif, to_text)
 
-EXT_FORMAT = {".md": "md", ".json": "json", ".html": "html", ".htm": "html", ".txt": "text", ".sarif": "sarif"}
+EXT_FORMAT = {".md": "md", ".json": "json", ".html": "html", ".htm": "html", ".txt": "text", ".sarif": "sarif",
+              ".ps1": "ps1", ".sh": "sh"}
+SCRIPT_SYSTEM = {"ps1": "Windows", "sh": "Linux"}
 
 
 def _catalogs() -> dict[str, list[Spec]]:
     return {"Linux": linux.catalog(), "Windows": windows.catalog()}
+
+
+def _write(path: Path, text: str, script: bool = False) -> None:
+    # PowerShell 5 lit un .ps1 sans BOM comme du texte ANSI : les accents seraient abîmés.
+    encoding = "utf-8-sig" if script and path.suffix.lower() == ".ps1" else "utf-8"
+    path.write_text(text, encoding=encoding)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,13 +35,18 @@ def build_parser() -> argparse.ArgumentParser:
         prog="hardaudit",
         description="Audit de durcissement en lecture seule (Linux et Windows).",
         epilog="Exemples : hardaudit -o rapport.html | hardaudit --profil perso | hardaudit -o avant.json | "
-               "hardaudit --compare avant.json | hardaudit -o audit.sarif | hardaudit --explain WIN-NET-02")
+               "hardaudit --compare avant.json | hardaudit -o audit.sarif | hardaudit --corrections corrections.ps1 | "
+               "hardaudit --explain WIN-NET-02")
     p.add_argument("--profil", "--profile", dest="profile", choices=tuple(profiles.PROFILES), default=profiles.DEFAULT,
                    help="type de machine : entreprise (défaut, référentiel complet), perso (PC personnel), "
                         "serveur. Adapte la gravité des contrôles")
-    p.add_argument("--format", choices=("text", "md", "json", "html", "sarif"),
-                   help="format de sortie (déduit de l'extension de -o, sinon text)")
+    p.add_argument("--format", choices=("text", "md", "json", "html", "sarif", "ps1", "sh"),
+                   help="format de sortie (déduit de l'extension de -o, sinon text) ; ps1 et sh donnent "
+                        "le script de correction")
     p.add_argument("-o", "--output", type=Path, help="écrire le rapport dans ce fichier")
+    p.add_argument("--corrections", type=Path, metavar="FICHIER",
+                   help="écrire aussi un script de correction à relire puis lancer soi-même "
+                        "(corrections.ps1 sous Windows, corrections.sh sous Linux). HardAudit ne l'exécute jamais")
     p.add_argument("-v", "--verbose", action="store_true", help="expliquer chaque écart dans le terminal")
     p.add_argument("--compare", type=Path, metavar="AUDIT.json",
                    help="comparer avec un audit précédent enregistré en JSON")
@@ -93,6 +106,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Impossible de lire l'audit précédent {args.compare} : {exc}", file=sys.stderr)
             return 2
 
+    fmt = args.format or (EXT_FORMAT.get(args.output.suffix.lower(), "text") if args.output else "text")
+    script_kind = "ps1" if system == "Windows" else "sh"
+    for kind in {fmt, args.corrections.suffix.lower().lstrip(".") if args.corrections else None} & set(SCRIPT_SYSTEM):
+        if SCRIPT_SYSTEM[kind] != system:
+            print(f"Un script .{kind} sert à corriger {SCRIPT_SYSTEM[kind]} ; ici, demander un script .{script_kind}.",
+                  file=sys.stderr)
+            return 2
+
     if system == "Windows":
         checks, workers = windows.checks(), 6   # PowerShell est lent à démarrer : on parallélise
     else:
@@ -103,7 +124,6 @@ def main(argv: list[str] | None = None) -> int:
                         profile=profile.name)
     cmp = compare(old, report) if old is not None else None
 
-    fmt = args.format or (EXT_FORMAT.get(args.output.suffix.lower(), "text") if args.output else "text")
     if fmt == "text":
         text = to_text(report, verbose=args.verbose) + (comparison_text(cmp) if cmp else "")
     elif fmt == "html":
@@ -112,16 +132,24 @@ def main(argv: list[str] | None = None) -> int:
         text = to_markdown(report)
     elif fmt == "sarif":
         text = to_sarif(report)
+    elif fmt in SCRIPT_SYSTEM:
+        text = remediation.for_report(report, script_kind)[0]
     else:
         text = to_json(report)
 
     if args.output:
-        args.output.write_text(text, encoding="utf-8")
-        print(f"Rapport écrit dans {args.output} (score {report.score}/100)")
+        _write(args.output, text, script=fmt in SCRIPT_SYSTEM)
+        print(f"{'Script de correction' if fmt in SCRIPT_SYSTEM else 'Rapport'} écrit dans {args.output} "
+              f"(score {report.score}/100)")
         if cmp:
             print(comparison_text(cmp).strip())
     else:
         print(text)
+
+    if args.corrections:
+        _write(args.corrections, remediation.for_report(report, script_kind)[0], script=True)
+        print(f"Script de correction écrit dans {args.corrections} : à relire, puis à lancer soi-même "
+              f"(rien n'a été modifié).")
 
     if args.min_score is not None:
         return 1 if report.score < args.min_score else 0

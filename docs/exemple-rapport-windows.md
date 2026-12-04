@@ -71,7 +71,7 @@ Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la g
 
 ## 5. Conclusion
 
-1 échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
+1 échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. L'option --corrections produit un script qui reprend ces mesures, à relire puis à lancer soi-même. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
 
 ## 6. Annexes
 

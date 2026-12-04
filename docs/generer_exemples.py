@@ -3,6 +3,7 @@
     python docs/generer_exemples.py
 
 - Linux : une arborescence factice volontairement mal configurée (serveur-demo).
+- Pour chacun, le script de correction que produirait --corrections.
 - Windows : des réponses PowerShell simulées, proches d'un vrai PC personnel
   (un site local lancé avec pythonw écoute sur 8080 et 8443).
 Rien n'est lu ni modifié sur la machine qui lance le script.
@@ -20,7 +21,7 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parent
 sys.path.insert(0, str(DOCS.parent))
 
-from hardaudit import linux, profiles, windows  # noqa: E402
+from hardaudit import linux, profiles, remediation, windows  # noqa: E402
 from hardaudit.core import run_checks  # noqa: E402
 from hardaudit.report import to_html, to_markdown  # noqa: E402
 
@@ -79,6 +80,7 @@ def linux_example() -> None:
                             "serveur-demo", date=DATE, profile="serveur")
     (DOCS / "exemple-rapport.md").write_text(to_markdown(report), encoding="utf-8")
     (DOCS / "exemple-rapport.html").write_text(to_html(report), encoding="utf-8")
+    (DOCS / "exemple-corrections.sh").write_text(remediation.to_shell(report), encoding="utf-8")
     print(f"Linux : {report.score}/100")
 
 
@@ -131,6 +133,8 @@ def windows_example() -> None:
             (DOCS / f"exemple-rapport-windows{suffix}.html").write_text(to_html(report), encoding="utf-8")
             if not suffix:
                 (DOCS / "exemple-rapport-windows.md").write_text(to_markdown(report), encoding="utf-8")
+                (DOCS / "exemple-corrections-windows.ps1").write_text(remediation.to_powershell(report),
+                                                                      encoding="utf-8-sig")
             print(f"Windows, profil {name} : {report.score}/100")
     finally:
         windows._ps = original
