@@ -3,9 +3,9 @@
 ## 1. Introduction
 
 - Système audité : Linux (système de démonstration volontairement mal configuré)
-- Date : 2026-11-13
+- Date : 2026-12-04
 - Méthode : contrôles automatiques en lecture seule (hardaudit), aucune modification du système.
-- Résultat : **16/100 (niveau E)**, soit 1 contrôles conformes, 9 échecs, 9 points à surveiller, 0 contrôles non vérifiables.
+- Résultat : **15/100 (niveau E)**, soit 1 contrôles conformes, 11 échecs, 10 points à surveiller, 0 contrôles non vérifiables.
 
 ## 2. Risques identifiés
 
@@ -26,6 +26,18 @@
 - Gravité : Critique (échec)
 - Constat : Mode 644 : accessible aux autres utilisateurs
 - Risque : /etc/shadow contient les empreintes des mots de passe. S'il est lisible par tous, n'importe quel compte peut les copier et tenter de les casser hors ligne.
+
+### NET-05 : Aucun service à risque en écoute sur le réseau
+
+- Gravité : Élevée (échec)
+- Constat : Service en clair ou sans authentification : 23/tcp (Telnet). 1 port(s) ouvert(s) au réseau
+- Risque : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Les protocoles en clair (Telnet, FTP) laissent passer les mots de passe lisibles, et certaines bases (Redis, Memcached) répondent à n'importe qui sans authentification.
+
+### NET-06 : Aucun partage réseau ouvert à tous
+
+- Gravité : Élevée (échec)
+- Constat : Partages ouverts à tous : Samba invité en écriture [public]
+- Risque : Un partage Samba accessible en invité ou un export NFS ouvert à « * » laisse n'importe quelle machine du réseau lire, voire modifier, les fichiers partagés. Avec no_root_squash, le root d'un poste client devient root sur le partage.
 
 ### PATCH-01 : Mises à jour de sécurité automatiques
 
@@ -68,6 +80,12 @@
 - Gravité : Moyenne (à surveiller)
 - Constat : Règles sans mot de passe : sudoers : clem ALL=(ALL) NOPASSWD: ALL
 - Risque : Avec NOPASSWD, quiconque prend la main sur la session de l'utilisateur devient administrateur sans obstacle. Redemander le mot de passe garde une barrière entre le compte et les droits root.
+
+### AUTH-06 : Aucun compte utilisateur inactif
+
+- Gravité : Moyenne (à surveiller)
+- Constat : Comptes inutilisés depuis plus de 90 jours : stagiaire (jamais connecté, compte de 1791 j)
+- Risque : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
 
 ### AUTH-01 : Expiration des mots de passe définie
 
@@ -124,6 +142,8 @@
 | AUTH-02 | Supprimer ou renuméroter tout compte UID 0 autre que root, et chercher d'où il vient. | CIS Linux 6.2 |
 | AUTH-03 | Verrouiller le compte (passwd -l <compte>) ou lui définir un mot de passe. | CIS Linux 6.2 |
 | FILE-01 | chmod 640 /etc/shadow, propriétaire root:shadow. | CIS Linux 6.1 |
+| NET-05 | Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
+| NET-06 | Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, en lecture seule si possible, sans no_root_squash. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
 | PATCH-01 | Debian/Ubuntu : installer unattended-upgrades. RHEL/Fedora : dnf-automatic. | ISO 27001 A.12.6 |
 | SSH-01 | Dans /etc/ssh/sshd_config : PermitRootLogin no, puis recharger sshd. | CIS Linux 5.2 ; ISO 27001 A.9 |
 | KERN-01 | sysctl -w kernel.randomize_va_space=2 et le fixer dans /etc/sysctl.d/. | CIS Linux 1.5 |
@@ -131,6 +151,7 @@
 | NET-04 | sysctl -w net.ipv4.tcp_syncookies=1. | CIS Linux 3.2 |
 | SSH-02 | Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no. | CIS Linux 5.2 |
 | AUTH-04 | Retirer NOPASSWD des règles sudoers qui n'en ont pas un besoin justifié. | Principe du moindre privilège (LAA module 1) |
+| AUTH-06 | Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd. | CIS Linux 5.4.1 ; ISO 27001 A.9.2.6 |
 | AUTH-01 | Dans /etc/login.defs : PASS_MAX_DAYS 365 (ou moins selon la politique). | ISO 27001 A.9.4 |
 | AUTH-05 | Dans /etc/login.defs : UMASK 027. | CIS Linux 5.4 |
 | FILE-03 | Monter /tmp sur une partition ou un tmpfs avec les options nosuid,nodev. | CIS Linux 1.1 |
@@ -146,6 +167,8 @@
 - [ ] AUTH-02 : Un seul compte avec l'UID 0
 - [ ] AUTH-03 : Aucun compte sans mot de passe
 - [ ] FILE-01 : /etc/shadow non lisible par tous
+- [ ] NET-05 : Aucun service à risque en écoute sur le réseau
+- [ ] NET-06 : Aucun partage réseau ouvert à tous
 - [ ] PATCH-01 : Mises à jour de sécurité automatiques
 - [ ] SSH-01 : Connexion SSH directe en root désactivée
 
@@ -155,6 +178,7 @@
 - [ ] NET-04 : Protection SYN cookies active
 - [ ] SSH-02 : Authentification SSH par clé plutôt que par mot de passe
 - [ ] AUTH-04 : Pas de sudo sans mot de passe
+- [ ] AUTH-06 : Aucun compte utilisateur inactif
 
 ### 12+ mois
 - [ ] AUTH-01 : Expiration des mots de passe définie

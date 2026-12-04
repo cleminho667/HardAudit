@@ -1,5 +1,24 @@
 # Journal des modifications
 
+## 0.3.0
+
+Trois nouveaux contrôles, sur Linux et sur Windows (50 contrôles au total) :
+
+- **Services en écoute** (NET-05, WIN-NET-06) : liste les ports ouverts au réseau
+  (hors boucle locale). Échec pour un protocole en clair ou sans authentification
+  (Telnet, FTP, TFTP, r-services, API Docker sans TLS, Redis, Memcached), point à
+  surveiller pour un service sensible (RDP, VNC, SMB, NFS, bases de données, WinRM).
+  Linux lit /proc/net/{tcp,udp}[6], Windows Get-NetTCPConnection et Get-NetUDPEndpoint.
+- **Partages ouverts à tous** (NET-06, WIN-NET-07) : partages Samba en invité,
+  exports NFS vers « * » ou avec no_root_squash, partages Windows accordés à
+  Tout le monde, Anonyme ou Invités (repérés par SID, donc indépendants de la langue).
+- **Comptes inactifs** (AUTH-06, WIN-AUTH-07) : comptes actifs sans connexion
+  depuis plus de 90 jours, ou jamais utilisés et créés depuis plus de 90 jours.
+  Linux lit lastlog2 (SQLite, ouvert en lecture seule stricte) ou /var/log/lastlog.
+- Règles d'interprétation communes aux deux systèmes dans `common.py`.
+- Guide des contrôles et exemples de rapport régénérés.
+- 105 tests (41 nouveaux).
+
 ## 0.2.2
 
 - Tests : les trois tests qui dépendent des permissions de fichiers Unix sont

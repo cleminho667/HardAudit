@@ -3,7 +3,7 @@
 Ce guide est généré depuis le code (`python -m hardaudit --doc`) : il est donc toujours à jour.
 Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment corriger.
 
-## Linux (20 contrôles)
+## Linux (23 contrôles)
 
 ### Accès distant
 
@@ -64,6 +64,13 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 - **Pourquoi** : Le umask fixe les droits par défaut des nouveaux fichiers. Avec 022, tout ce qu'un utilisateur crée est lisible par les autres comptes de la machine.
 - **Correction** : Dans /etc/login.defs : UMASK 027.
 - **Référence** : CIS Linux 5.4
+
+#### AUTH-06 : Aucun compte utilisateur inactif
+
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Pourquoi** : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
+- **Correction** : Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd.
+- **Référence** : CIS Linux 5.4.1 ; ISO 27001 A.9.2.6
 
 ### Correctifs
 
@@ -159,7 +166,21 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 - **Correction** : sysctl -w net.ipv4.tcp_syncookies=1.
 - **Référence** : CIS Linux 3.2
 
-## Windows (24 contrôles)
+#### NET-05 : Aucun service à risque en écoute sur le réseau
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Les protocoles en clair (Telnet, FTP) laissent passer les mots de passe lisibles, et certaines bases (Redis, Memcached) répondent à n'importe qui sans authentification.
+- **Correction** : Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP.
+- **Référence** : CIS Linux 2.2 ; ISO 27001 A.13.1
+
+#### NET-06 : Aucun partage réseau ouvert à tous
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Un partage Samba accessible en invité ou un export NFS ouvert à « * » laisse n'importe quelle machine du réseau lire, voire modifier, les fichiers partagés. Avec no_root_squash, le root d'un poste client devient root sur le partage.
+- **Correction** : Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, en lecture seule si possible, sans no_root_squash.
+- **Référence** : CIS Linux 2.2 ; ISO 27001 A.13.1
+
+## Windows (27 contrôles)
 
 ### Accès distant
 
@@ -250,6 +271,13 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 - **Pourquoi** : Un PC laissé ouvert et sans surveillance donne accès à tout ce que la session peut faire. Le verrouillage automatique limite cette fenêtre à quelques minutes.
 - **Correction** : Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins.
 - **Référence** : CIS Windows 2.3.7
+
+#### WIN-AUTH-07 : Aucun compte local inactif
+
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois)
+- **Pourquoi** : Un compte qui ne sert plus (ancien utilisateur, compte de test, Administrateur intégré réactivé) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
+- **Correction** : Désactiver les comptes inutilisés (Disable-LocalUser -Name <compte>) ou les supprimer.
+- **Référence** : CIS Windows 1.1 ; ISO 27001 A.9.2.6
 
 ### Correctifs
 
@@ -344,3 +372,17 @@ Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment co
 - **Pourquoi** : Un pare-feu actif mais réglé sur « tout autoriser en entrée » ne filtre rien. Le bon réglage refuse tout ce qui n'a pas de règle explicite.
 - **Correction** : Set-NetFirewallProfile -Profile Domain,Private,Public -DefaultInboundAction Block
 - **Référence** : Baseline Microsoft
+
+#### WIN-NET-06 : Aucun service à risque en écoute sur le réseau
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Un serveur Telnet, FTP, une base de données ou un accès VNC ouvert au réseau sur un poste de travail est rarement voulu : c'est souvent un logiciel installé pour un essai puis oublié.
+- **Correction** : Identifier le programme (Get-Process -Id (Get-NetTCPConnection -LocalPort <port>).OwningProcess), puis le désinstaller, arrêter son service ou le restreindre à 127.0.0.1.
+- **Référence** : CIS Windows 5 ; ISO 27001 A.13.1
+
+#### WIN-NET-07 : Aucun dossier partagé ouvert à tous
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Un dossier partagé avec « Tout le monde » en modification permet à n'importe quel utilisateur du réseau d'y déposer, modifier ou chiffrer des fichiers : c'est ainsi que les rançongiciels s'étendent d'un poste à tout un service.
+- **Correction** : Retirer « Tout le monde », « Anonyme » et « Invités » des autorisations du partage (Revoke-SmbShareAccess) et n'accorder l'accès qu'aux comptes ou groupes qui en ont besoin.
+- **Référence** : CIS Windows 2.3.10 ; ISO 27001 A.9.4

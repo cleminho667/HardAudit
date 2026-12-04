@@ -2,7 +2,7 @@
 
 ![tests](https://github.com/cleminho667/HardAudit/actions/workflows/tests.yml/badge.svg)
 
-Audit de durcissement **en lecture seule** pour Linux et Windows : 44 contrôles,
+Audit de durcissement **en lecture seule** pour Linux et Windows : 50 contrôles,
 un score sur 100, et un rapport d'audit avec plan d'action priorisé.
 
 ## C'est quoi, concrètement ?
@@ -78,9 +78,18 @@ logiciels vulnérables installés, ni les erreurs humaines.
 
 ## Les contrôles
 
-24 pour Windows, 20 pour Linux, répartis par thème : accès distant, comptes,
+27 pour Windows, 23 pour Linux, répartis par thème : accès distant, comptes,
 anti-malware, correctifs, réseau, protection du système, données au repos,
 fichiers sensibles, noyau, journalisation.
+
+Depuis la 0.3.0, trois contrôles regardent la machine telle qu'elle est vue du
+réseau et dans la durée, sur les deux systèmes :
+
+| Ce qui est vérifié | Linux | Windows |
+| --- | --- | --- |
+| Services en écoute sur le réseau : protocoles en clair (Telnet, FTP), bases sans authentification (Redis), services sensibles (RDP, VNC, bases de données) | NET-05 | WIN-NET-06 |
+| Partages ouverts à tous : Samba en invité, exports NFS vers « * » ou avec `no_root_squash`, partages Windows accordés à Tout le monde, Anonyme ou Invités | NET-06 | WIN-NET-07 |
+| Comptes inactifs : comptes encore actifs sans connexion depuis plus de 90 jours | AUTH-06 | WIN-AUTH-07 |
 
 Le détail de chacun (ce qui est vérifié, pourquoi, comment corriger, référence)
 est dans [`docs/CONTROLES.md`](docs/CONTROLES.md). Ce guide est généré depuis le
@@ -91,11 +100,12 @@ code avec `python -m hardaudit --doc`, il ne peut donc pas être en retard.
 ```
 hardaudit/
   core.py      modèle (fiche de contrôle, résultat, rapport), score, comparaison
+  common.py    règles partagées Linux/Windows (ports à risque, comptes inactifs)
   linux.py     contrôles Linux : lecture de fichiers sous une racine donnée
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML et guide des contrôles
   cli.py       ligne de commande
-tests/         64 tests
+tests/         105 tests
 ```
 
 Trois choix de conception :
@@ -124,8 +134,10 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 ## État du projet
 
 - Linux : contrôles testés sur arborescences factices et exécutés sur un système réel.
-- Windows : les 24 contrôles ont été exécutés sur un Windows 11 réel, et leurs cas
-  d'échec sont couverts par des tests avec réponses PowerShell simulées.
+- Windows : les 24 contrôles de la 0.2 ont été exécutés sur un Windows 11 réel, et
+  les cas d'échec de tous les contrôles sont couverts par des tests avec réponses
+  PowerShell simulées. Les trois contrôles ajoutés en 0.3.0 restent à confirmer sur
+  une machine réelle.
 - `net accounts` est lu par position de ligne pour ne pas dépendre de la langue
   de Windows (testé en français et en anglais).
 
@@ -136,11 +148,18 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Avec un antivirus tiers, les contrôles Defender sont marqués non vérifiables.
 - Le contrôle de verrouillage de session ne voit que la stratégie, pas le
   réglage de l'écran de veille.
+- Un port en écoute n'est pas forcément joignable : le pare-feu peut le bloquer.
+  Les contrôles de services en écoute signalent ce qui est ouvert côté système,
+  le pare-feu est vérifié à part.
+- Sous Windows, les ports du socle (135, 139, 445) ne sont pas signalés par
+  WIN-NET-06 : ils sont présents sur tout PC et couverts par WIN-NET-02 et WIN-NET-07.
+- Comptes inactifs : sous Linux, la dernière connexion vient de lastlog ou
+  lastlog2 ; sous Windows, de la propriété LastLogon des comptes locaux. Le compte
+  qui lance l'audit est exclu, et les comptes de domaine ne sont pas vus.
 
 ## Pistes
 
 - Profils de contrôles (poste perso, serveur, poste d'entreprise).
-- Contrôles supplémentaires : services en écoute, comptes inactifs, partages ouverts.
 - Sortie SARIF pour l'intégration dans des outils de suivi.
 
 ## Licence

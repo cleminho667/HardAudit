@@ -7,13 +7,18 @@ monté ailleurs.
 
 from __future__ import annotations
 
+import ipaddress
 import shutil
+import sqlite3
 import stat
+import struct
 import subprocess
+import time
 from functools import partial
 from pathlib import Path
 from typing import Callable
 
+from .common import judge_inactive, judge_listeners
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
 
 # --------------------------------------------------------------------------
@@ -230,6 +235,199 @@ def _sysctl_check(key: str, expected: set[str], bad: str, root: Path) -> Verdict
     return (PASS if value in expected else bad), f"{key} = {value}"
 
 
+# --- Services en écoute ----------------------------------------------------
+
+def _proc_net_addr(hex_addr: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """Adresse de /proc/net/{tcp,udp}[6] : mots de 32 bits en ordre de la machine (petit-boutiste)."""
+    raw = bytes.fromhex(hex_addr)
+    raw = b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4))
+    addr = ipaddress.ip_address(raw)
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        return addr.ipv4_mapped
+    return addr
+
+
+def network_listeners(root: Path) -> set[tuple[str, int]] | None:
+    """Ports en écoute hors boucle locale, lus dans /proc/net. None si rien n'est lisible."""
+    found: set[tuple[str, int]] = set()
+    readable = False
+    for name, proto, state in (("tcp", "tcp", "0A"), ("tcp6", "tcp", "0A"),
+                               ("udp", "udp", "07"), ("udp6", "udp", "07")):
+        text = _read(root, f"/proc/net/{name}")
+        if text is None:
+            continue
+        readable = True
+        for line in text.splitlines()[1:]:
+            fields = line.split()
+            if len(fields) < 4 or fields[3] != state:
+                continue
+            try:
+                local, port = fields[1].split(":")
+                remote_port = int(fields[2].split(":")[1], 16)
+                addr = _proc_net_addr(local)
+            except (ValueError, IndexError):
+                continue
+            # UDP : un socket « connecté » vers un pair n'attend pas de nouveaux clients
+            if proto == "udp" and remote_port != 0:
+                continue
+            if not addr.is_loopback:
+                found.add((proto, int(port, 16)))
+    return found if readable else None
+
+
+def listening_services(root: Path) -> Verdict:
+    listeners = network_listeners(root)
+    if listeners is None:
+        return SKIP, "/proc/net illisible (système non démarré ou disque monté ailleurs)"
+    return judge_listeners(listeners)
+
+
+# --- Comptes inactifs ------------------------------------------------------
+
+_LASTLOG_RECORD = struct.Struct("=i32s256s")   # struct lastlog de glibc : 292 octets par UID
+
+
+def _lastlog_times(root: Path, users: dict[str, int]) -> dict[str, int] | None:
+    """Date de dernière connexion (horodatage Unix, 0 = jamais) par compte.
+
+    Lit lastlog2 (base SQLite des distributions récentes) puis l'ancien fichier
+    binaire /var/log/lastlog. Ouverture en lecture seule stricte. None si aucun
+    des deux n'existe.
+    """
+    db = root / "var/lib/lastlog/lastlog2.db"
+    if db.is_file():
+        try:
+            con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+            try:
+                rows = dict(con.execute("SELECT Name, Time FROM Lastlog2").fetchall())
+            finally:
+                con.close()
+            return {name: int(rows.get(name) or 0) for name in users}
+        except sqlite3.Error:
+            pass
+    try:
+        with open(root / "var/log/lastlog", "rb") as f:
+            times = {}
+            for name, uid in users.items():
+                f.seek(uid * _LASTLOG_RECORD.size)
+                chunk = f.read(_LASTLOG_RECORD.size)
+                times[name] = _LASTLOG_RECORD.unpack(chunk)[0] if len(chunk) == _LASTLOG_RECORD.size else 0
+            return times
+    except OSError:
+        return None
+
+
+def inactive_accounts(root: Path, now: float | None = None) -> Verdict:
+    passwd = _read(root, "/etc/passwd")
+    if passwd is None:
+        return SKIP, "/etc/passwd illisible"
+    defs = _read(root, "/etc/login.defs") or ""
+    uid_min = _directive(defs, "UID_MIN") or "1000"
+    uid_min = int(uid_min) if uid_min.isdigit() else 1000
+    shadow = {}
+    for f in (line.split(":") for line in (_read(root, "/etc/shadow") or "").splitlines()):
+        if len(f) > 7:
+            shadow[f[0]] = f
+    today = int((now if now is not None else time.time()) // 86400)
+
+    users = {}
+    for f in (line.split(":") for line in passwd.splitlines()):
+        if len(f) < 7 or not f[2].isdigit() or int(f[2]) < uid_min or int(f[2]) >= 65534:
+            continue
+        if f[6].strip().endswith(("nologin", "false")):
+            continue   # compte de service : pas de session possible
+        sh = shadow.get(f[0])
+        if sh and (sh[1].startswith(("!", "*")) or (sh[7].isdigit() and int(sh[7]) <= today)):
+            continue   # verrouillé ou expiré : déjà neutralisé
+        users[f[0]] = int(f[2])
+
+    times = _lastlog_times(root, users)
+    if times is None:
+        return SKIP, "Aucun historique de connexion lisible (lastlog ou lastlog2)"
+    accounts = []
+    for name in users:
+        last = (today - times[name] // 86400) if times[name] > 0 else None
+        changed = shadow.get(name, ["", "", ""])[2]
+        age = (today - int(changed)) if changed.isdigit() else None
+        accounts.append((name, last, age))
+    return judge_inactive(accounts)
+
+
+# --- Partages réseau -------------------------------------------------------
+
+_YES = ("yes", "true", "1")
+
+
+def _samba_open_shares(text: str) -> tuple[list[str], list[str]]:
+    """Partages Samba accessibles sans compte : (en écriture, en lecture seule)."""
+    shares: dict[str, dict[str, str]] = {}
+    current = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip()
+            shares.setdefault(current, {})
+        elif current and "=" in line:
+            key, value = line.split("=", 1)
+            shares[current][" ".join(key.lower().split())] = value.strip().lower()
+    rw, ro = [], []
+    for name, opts in shares.items():
+        if name.lower() == "global" or opts.get("printable") in _YES:
+            continue   # imprimantes partagées : pas de fichiers exposés
+        if not (opts.get("guest ok") in _YES or opts.get("public") in _YES):
+            continue
+        writable = (opts.get("writable") in _YES or opts.get("writeable") in _YES
+                    or opts.get("write ok") in _YES or opts.get("read only") in ("no", "false", "0"))
+        (rw if writable else ro).append(f"[{name}]")
+    return rw, ro
+
+
+def _nfs_exports(root: Path) -> list[str]:
+    texts = [_read(root, "/etc/exports")]
+    dropin = root / "etc/exports.d"
+    if dropin.is_dir():
+        texts += [_read(root, "/" + str(p.relative_to(root))) for p in sorted(dropin.glob("*.exports"))]
+    return [line for text in texts if text for line in _clean_lines(text)]
+
+
+def _nfs_open_exports(lines: list[str]) -> tuple[list[str], list[str]]:
+    """Exports NFS : (ouverts à tous en écriture ou sans root_squash, autres ouverts à tous)."""
+    bad, open_ro = [], []
+    for line in lines:
+        path, *clients = line.split()
+        if not clients:
+            clients = ["*"]                       # chemin seul : exporté à tout le monde
+        for client in clients:
+            host, _, opts = client.partition("(")
+            options = set(opts.rstrip(")").split(","))
+            world = host in ("", "*")             # « /dossier (rw) » vaut aussi pour tout le monde
+            if "no_root_squash" in options:
+                bad.append(f"{path} -> {host or '*'} (no_root_squash)")
+            elif world and "rw" in options:
+                bad.append(f"{path} -> * (rw)")
+            elif world:
+                open_ro.append(f"{path} -> *")
+    return bad, open_ro
+
+
+def open_shares(root: Path) -> Verdict:
+    smb = _read(root, "/etc/samba/smb.conf")
+    exports = _nfs_exports(root)
+    if smb is None and not exports:
+        return PASS, "Ni partage Samba ni export NFS configuré"
+    smb_rw, smb_ro = _samba_open_shares(smb or "")
+    nfs_bad, nfs_ro = _nfs_open_exports(exports)
+    if smb_rw or nfs_bad:
+        items = [f"Samba invité en écriture {s}" for s in smb_rw] + [f"NFS {e}" for e in nfs_bad]
+        return FAIL, "Partages ouverts à tous : " + ", ".join(items)
+    if smb_ro or nfs_ro:
+        items = [f"Samba invité en lecture {s}" for s in smb_ro] + [f"NFS {e}" for e in nfs_ro]
+        return WARN, "Partages lisibles sans authentification : " + ", ".join(items)
+    return PASS, "Partages configurés, tous restreints à des comptes ou des machines précises"
+
+
 def firewall() -> Verdict:
     if not shutil.which("systemctl"):
         return SKIP, "systemctl absent : état du pare-feu non vérifiable"
@@ -287,6 +485,11 @@ _FILE_CHECKS: list[tuple[Spec, Callable[[Path], Verdict]]] = [
        "Le umask fixe les droits par défaut des nouveaux fichiers. Avec 022, tout ce qu'un utilisateur crée est lisible par les autres comptes de la machine.",
        "Dans /etc/login.defs : UMASK 027.",
        "CIS Linux 5.4"), default_umask),
+    (S("AUTH-06", "Aucun compte utilisateur inactif", "Comptes", "moyenne",
+       "Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. "
+       "Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.",
+       "Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd.",
+       "CIS Linux 5.4.1 ; ISO 27001 A.9.2.6"), inactive_accounts),
     (S("FILE-01", "/etc/shadow non lisible par tous", "Fichiers sensibles", "critique",
        "/etc/shadow contient les empreintes des mots de passe. S'il est lisible par tous, n'importe quel compte peut les copier et tenter de les casser hors ligne.",
        "chmod 640 /etc/shadow, propriétaire root:shadow.",
@@ -331,6 +534,19 @@ _FILE_CHECKS: list[tuple[Spec, Callable[[Path], Verdict]]] = [
        "Les SYN cookies permettent de continuer à accepter des connexions pendant une inondation de demandes de connexion (SYN flood), une attaque par déni de service classique.",
        "sysctl -w net.ipv4.tcp_syncookies=1.",
        "CIS Linux 3.2"), partial(_sysctl_check, "net.ipv4.tcp_syncookies", {"1"}, FAIL)),
+    (S("NET-05", "Aucun service à risque en écoute sur le réseau", "Réseau", "elevee",
+       "Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. "
+       "Les protocoles en clair (Telnet, FTP) laissent passer les mots de passe lisibles, et certaines bases (Redis, Memcached) "
+       "répondent à n'importe qui sans authentification.",
+       "Arrêter et désactiver les services inutiles (systemctl disable --now <service>), "
+       "ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP.",
+       "CIS Linux 2.2 ; ISO 27001 A.13.1"), listening_services),
+    (S("NET-06", "Aucun partage réseau ouvert à tous", "Réseau", "elevee",
+       "Un partage Samba accessible en invité ou un export NFS ouvert à « * » laisse n'importe quelle machine du réseau "
+       "lire, voire modifier, les fichiers partagés. Avec no_root_squash, le root d'un poste client devient root sur le partage.",
+       "Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, "
+       "en lecture seule si possible, sans no_root_squash.",
+       "CIS Linux 2.2 ; ISO 27001 A.13.1"), open_shares),
 ]
 
 _FIREWALL = S("NET-02", "Pare-feu local actif", "Réseau", "elevee",
