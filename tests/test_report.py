@@ -140,3 +140,76 @@ def test_cli_list(monkeypatch, capsys):
     assert cli.main(["--list"]) == 0
     out = capsys.readouterr().out
     assert "WIN-AV-01" in out and "SSH-01" not in out
+
+
+# ---------------------------------------------------------------- Plan priorisé
+
+def test_failure_moves_one_step_earlier_in_plan():
+    # Le premier rapport réel : un seul échec, de gravité moyenne, tombait en « 6-12 mois »
+    # alors que la colonne « 0-6 mois » restait vide.
+    r = report_of(("WIN-AUTH-03", "moyenne", FAIL), ("WIN-NET-04", "moyenne", WARN), ("X", "faible", FAIL))
+    by_id = {x.id: x for x in r.results}
+    assert by_id["WIN-AUTH-03"].horizon == "0-6 mois"
+    assert by_id["WIN-NET-04"].horizon == "6-12 mois"
+    assert by_id["X"].horizon == "6-12 mois"
+    assert [f.id for f in r.findings] == ["WIN-AUTH-03", "X", "WIN-NET-04"]   # échecs d'abord
+    md = to_markdown(r)
+    plan = md.split("## 4. Plan d'action priorisé")[1].split("## 5.")[0]
+    first = plan.split("### 6-12 mois")[0]
+    assert "WIN-AUTH-03" in first and "(échec, gravité moyenne)" in first
+    assert "1 échec(s)" not in md and "2 échec(s) à corriger en priorité" in md
+    assert "Plan d'action priorisé" in to_text(r)
+    assert json.loads(to_json(r))["results"][0]["horizon"] == "0-6 mois"
+
+
+def test_explain_shows_both_horizons():
+    assert "6-12 mois, 0-6 mois en cas d'échec" in explain(spec("A", "moyenne"))
+    assert "Horizon : 0-6 mois\n" in explain(spec("A", "critique")) + "\n"
+
+
+def test_pass_evidence_shown_only_in_verbose():
+    r = report_of(("A", "faible", PASS))
+    assert "preuve A" in to_text(r, verbose=True) and "preuve A" not in to_text(r)
+    assert "Constat : preuve A" in to_markdown(r)
+
+
+# ---------------------------------------------------------------- SARIF
+
+def test_sarif_structure():
+    from hardaudit.report import to_sarif
+    r = report_of(("A", "critique", FAIL), ("B", "moyenne", WARN), ("C", "faible", PASS), ("D", "faible", SKIP))
+    data = json.loads(to_sarif(r))
+    assert data["version"] == "2.1.0"
+    run = data["runs"][0]
+    rules = run["tool"]["driver"]["rules"]
+    assert run["tool"]["driver"]["name"] == "hardaudit" and len(rules) == 4
+    assert [x["ruleId"] for x in run["results"]] == ["A", "B"]               # seuls les écarts
+    assert [x["level"] for x in run["results"]] == ["error", "warning"]
+    for res in run["results"]:
+        assert rules[res["ruleIndex"]]["id"] == res["ruleId"]
+        assert res["locations"][0]["logicalLocations"][0]["name"] == "machine"
+    assert rules[0]["properties"]["security-severity"] == "9.5"
+    assert run["properties"]["score"] == r.score and run["properties"]["profile"] == "entreprise"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="permissions Unix (chmod) absentes sous Windows")
+def test_cli_sarif_from_extension(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.platform, "system", lambda: "Linux")
+    root = tmp_path / "root"
+    (root / "etc").mkdir(parents=True)
+    (root / "etc/passwd").write_text("root:x:0:0::/root:/bin/bash\ntoor:x:0:0::/:/bin/sh\n")
+    out = tmp_path / "audit.sarif"
+    assert cli.main(["--root", str(root), "-o", str(out), "--profil", "serveur"]) == 1
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert "AUTH-02" in [x["ruleId"] for x in data["runs"][0]["results"]]
+    assert data["runs"][0]["properties"]["profile"] == "serveur"
+
+
+def test_points_to_review_are_visible_everywhere():
+    from hardaudit.core import REVIEW_MARK
+    r = run_checks([Check(spec("NET-05"), lambda: (PASS, f"Aucun service à risque connu. {REVIEW_MARK} "
+                                                     "pythonw.exe (serveur.py) sur 8080/tcp."))], "OS", "pc")
+    assert r.score == 100 and [x.id for x in r.to_review] == ["NET-05"]
+    assert "pythonw.exe (serveur.py)" in to_text(r)                 # visible sans --verbose
+    assert "### Points à examiner" in to_markdown(r)
+    assert "À examiner</span>" in to_html(r)

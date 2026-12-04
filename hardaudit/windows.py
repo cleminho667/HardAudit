@@ -12,7 +12,7 @@ import subprocess
 from functools import partial
 from typing import Callable
 
-from .common import judge_inactive, judge_listeners
+from .common import describe_program, judge_inactive, judge_listeners, split_command_line
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
 
 
@@ -172,13 +172,56 @@ def _rows(out: str, marker: str) -> list[list[str]] | None:
 # partage rien, et couverts par WIN-NET-02 et WIN-NET-07. On ne les signale pas ici.
 _WINDOWS_BASE_PORTS = {("tcp", 135), ("tcp", 139), ("tcp", 445), ("udp", 137), ("udp", 138)}
 
+# Ports ouverts par Windows lui-même sur un PC ordinaire.
+_WINDOWS_USUAL_PORTS = {
+    ("tcp", 5040),   # Service de la plateforme des appareils connectés (CDPSvc)
+    ("udp", 5050),   # idem
+    ("tcp", 7680),   # Optimisation de la distribution (Windows Update entre PC)
+    ("tcp", 2869), ("tcp", 5357), ("tcp", 5358),   # UPnP / WSD via http.sys (System)
+    ("udp", 500), ("udp", 4500),   # IPsec (IKEEXT)
+    ("udp", 123),    # horloge (W32Time)
+}
+# Processus système qui ouvrent les ports RPC dynamiques (49152-65535).
+_WINDOWS_RPC_OWNERS = {"system", "lsass.exe", "wininit.exe", "services.exe", "spoolsv.exe", "svchost.exe"}
 
-def judge_listeners_win(out: str) -> Verdict:
+
+def _usual_windows_port(proto: str, port: int, program: str) -> bool:
+    if (proto, port) in _WINDOWS_USUAL_PORTS:
+        return True
+    if port < 49152:
+        return False
+    if proto == "udp":       # port UDP dynamique : en général un socket client, pas un service
+        return True
+    return program.split(" ", 1)[0].lower() in _WINDOWS_RPC_OWNERS
+
+
+def parse_listeners_win(out: str) -> dict[tuple[str, int], str] | None:
+    """Lignes « proto;port[;pid;nom;services;ligne de commande] » -> {(proto, port): programme}."""
     rows = _rows(out, "#ports")
     if rows is None:
+        return None
+    found: dict[tuple[str, int], str] = {}
+    for line in out.splitlines()[1:]:
+        r = line.strip().split(";", 5)
+        if len(r) < 2 or not r[1].isdigit():
+            continue
+        key = (r[0].lower(), int(r[1]))
+        name = r[3] if len(r) > 3 else ""
+        services = r[4].split(",") if len(r) > 4 and r[4] else []
+        args = split_command_line(r[5]) if len(r) > 5 else []
+        program = describe_program(name, args, services)
+        if program or key not in found:   # IPv4 et IPv6 : garder la ligne la plus parlante
+            found[key] = program
+    return found
+
+
+def judge_listeners_win(out: str) -> Verdict:
+    listeners = parse_listeners_win(out)
+    if listeners is None:
         return SKIP, "Liste des ports en écoute illisible"
-    listeners = {(r[0].lower(), int(r[1])) for r in rows if len(r) >= 2 and r[1].isdigit()}
-    return judge_listeners(listeners, ignore=_WINDOWS_BASE_PORTS, note=" (hors socle Windows 135/139/445)")
+    return judge_listeners(listeners, ignore=_WINDOWS_BASE_PORTS, note=" (hors socle Windows 135/139/445)",
+                           routine=_usual_windows_port,
+                           hint="Lancer en administrateur pour identifier tous les programmes.")
 
 
 def judge_inactive_win(out: str) -> Verdict:
@@ -221,6 +264,22 @@ def judge_shares(out: str) -> Verdict:
 # --------------------------------------------------------------------------
 
 _POL = "HKLM:\\SOFTWARE\\Policies\\Microsoft"
+
+# Ports en écoute hors boucle locale, avec le programme : PID, nom, services hébergés
+# (svchost) et ligne de commande (lisible pour les autres comptes en administrateur seulement).
+_LISTENERS_PS = (
+    "'#ports'; $procs = @{}; "
+    "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | ForEach-Object { $procs[[int]$_.ProcessId] = $_ }; "
+    "$svcs = @{}; Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Running' } "
+    "| ForEach-Object { $k = [int]$_.ProcessId; $svcs[$k] = @($svcs[$k]) + $_.Name }; "
+    "function Who($id) { $p = $procs[[int]$id]; $n = ''; $c = ''; if ($p) { $n = $p.Name; "
+    "if ($p.CommandLine) { $c = $p.CommandLine } }; $s = @($svcs[[int]$id] | Where-Object { $_ }) -join ','; "
+    "[string]$id + ';' + $n + ';' + $s + ';' + $c }; "
+    "Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
+    "| ForEach-Object { 'tcp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }; "
+    "Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
+    "| ForEach-Object { 'udp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }"
+)
 _TS = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server"
 S = Spec
 
@@ -263,14 +322,10 @@ _CHECKS: list[tuple[Spec, str, Callable[[str], Verdict]]] = [
        "Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. "
        "Un serveur Telnet, FTP, une base de données ou un accès VNC ouvert au réseau sur un poste de travail est rarement voulu : "
        "c'est souvent un logiciel installé pour un essai puis oublié.",
-       "Identifier le programme (Get-Process -Id (Get-NetTCPConnection -LocalPort <port>).OwningProcess), "
-       "puis le désinstaller, arrêter son service ou le restreindre à 127.0.0.1.",
+       "Le constat nomme le programme derrière chaque port inhabituel. S'il est inutile, le désinstaller "
+       "ou arrêter son service ; s'il sert uniquement sur ce PC, le faire écouter sur 127.0.0.1.",
        "CIS Windows 5 ; ISO 27001 A.13.1"),
-     "'#ports'; "
-     "Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
-     "| ForEach-Object { 'tcp;' + $_.LocalPort }; "
-     "Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
-     "| ForEach-Object { 'udp;' + $_.LocalPort }",
+     _LISTENERS_PS,
      judge_listeners_win),
     (S("WIN-NET-07", "Aucun dossier partagé ouvert à tous", "Réseau", "elevee",
        "Un dossier partagé avec « Tout le monde » en modification permet à n'importe quel utilisateur du réseau d'y déposer, "

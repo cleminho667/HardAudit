@@ -12,6 +12,11 @@ from dataclasses import asdict, dataclass, field
 from typing import Callable
 
 PASS, FAIL, WARN, SKIP = "OK", "ECHEC", "ATTENTION", "IGNORE"
+NA = "HORS_PROFIL"   # contrôle sans objet pour le profil choisi (--profil)
+STATUSES = (PASS, FAIL, WARN, SKIP, NA)
+# Un contrôle conforme peut quand même signaler quelque chose d'inhabituel à regarder
+# (ex. un programme inconnu en écoute) : sa preuve contient alors ce marqueur.
+REVIEW_MARK = "À examiner :"
 
 # Gravité -> (poids dans le score, horizon du plan d'action)
 SEVERITY = {
@@ -21,6 +26,14 @@ SEVERITY = {
     "faible": (1, "12+ mois"),
 }
 SEVERITY_ORDER = ["critique", "elevee", "moyenne", "faible"]
+HORIZONS = ("0-6 mois", "6-12 mois", "12+ mois")
+
+
+def horizon_for(severity: str, status: str) -> str:
+    """Horizon du plan d'action. Un échec avance d'un cran : un réglage franchement
+    mauvais passe avant un point simplement à surveiller de même gravité."""
+    i = HORIZONS.index(SEVERITY[severity][1])
+    return HORIZONS[max(0, i - 1)] if status == FAIL else HORIZONS[i]
 
 
 @dataclass(frozen=True)
@@ -41,6 +54,7 @@ class Spec:
 
     @property
     def horizon(self) -> str:
+        """Horizon d'un point à surveiller ; un échec avance d'un cran (horizon_for)."""
         return SEVERITY[self.severity][1]
 
 
@@ -60,7 +74,9 @@ class Result:
     @property
     def severity(self) -> str: return self.spec.severity
     @property
-    def horizon(self) -> str: return self.spec.horizon
+    def horizon(self) -> str: return horizon_for(self.severity, self.status)
+    @property
+    def to_review(self) -> bool: return self.status == PASS and REVIEW_MARK in self.evidence
 
     def to_dict(self) -> dict:
         d = asdict(self.spec)
@@ -84,25 +100,33 @@ class Report:
     hostname: str
     date: str = ""
     results: list[Result] = field(default_factory=list)
+    profile: str = "entreprise"
 
     def by_status(self, status: str) -> list[Result]:
         return [r for r in self.results if r.status == status]
 
     @property
     def findings(self) -> list[Result]:
-        """Écarts à traiter, du plus grave au moins grave."""
+        """Écarts à traiter, dans l'ordre du plan d'action : horizon, puis échecs
+        avant points à surveiller, puis gravité."""
         items = [r for r in self.results if r.status in (FAIL, WARN)]
-        return sorted(items, key=lambda r: (SEVERITY_ORDER.index(r.severity), r.status != FAIL, r.id))
+        return sorted(items, key=lambda r: (HORIZONS.index(r.horizon), r.status != FAIL,
+                                            SEVERITY_ORDER.index(r.severity), r.id))
+
+    @property
+    def to_review(self) -> list[Result]:
+        """Contrôles conformes qui signalent quand même quelque chose à regarder."""
+        return [r for r in self.results if r.to_review]
 
     @property
     def score(self) -> int:
         """Score sur 100 pondéré par la gravité.
 
-        Les contrôles ignorés ne comptent pas ; un ATTENTION compte pour moitié.
+        Les contrôles ignorés ou hors profil ne comptent pas ; un ATTENTION compte pour moitié.
         """
         total = earned = 0.0
         for r in self.results:
-            if r.status == SKIP:
+            if r.status in (SKIP, NA):
                 continue
             weight = SEVERITY[r.severity][0]
             total += weight
@@ -111,13 +135,14 @@ class Report:
 
     @property
     def counts(self) -> dict[str, int]:
-        return {s: len(self.by_status(s)) for s in (PASS, FAIL, WARN, SKIP)}
+        return {s: len(self.by_status(s)) for s in STATUSES}
 
     def to_dict(self) -> dict:
         return {
             "system": self.system,
             "hostname": self.hostname,
             "date": self.date,
+            "profile": self.profile,
             "score": self.score,
             "counts": self.counts,
             "results": [r.to_dict() for r in self.results],
@@ -133,14 +158,14 @@ def _run_one(check: Check) -> Result:
 
 
 def run_checks(checks: list[Check], system: str, hostname: str, date: str = "",
-               workers: int = 1) -> Report:
+               workers: int = 1, profile: str = "entreprise") -> Report:
     """Exécute les contrôles (en parallèle si workers > 1) en gardant leur ordre."""
     if workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             results = list(pool.map(_run_one, checks))
     else:
         results = [_run_one(c) for c in checks]
-    return Report(system=system, hostname=hostname, date=date, results=results)
+    return Report(system=system, hostname=hostname, date=date, results=results, profile=profile)
 
 
 @dataclass
@@ -153,6 +178,8 @@ class Comparison:
     regressed: list[str] = field(default_factory=list)   # étaient OK, maintenant en écart
     still_open: list[str] = field(default_factory=list)
     new_checks: list[str] = field(default_factory=list)
+    old_profile: str = "entreprise"
+    new_profile: str = "entreprise"
 
     @property
     def delta(self) -> int:
@@ -161,7 +188,8 @@ class Comparison:
 
 def compare(old: dict, new: Report) -> Comparison:
     before = {r["id"]: r["status"] for r in old.get("results", [])}
-    cmp = Comparison(old_score=int(old.get("score", 0)), new_score=new.score)
+    cmp = Comparison(old_score=int(old.get("score", 0)), new_score=new.score,
+                     old_profile=old.get("profile", "entreprise"), new_profile=new.profile)
     bad = (FAIL, WARN)
     for r in new.results:
         label = f"{r.id} : {r.title}"

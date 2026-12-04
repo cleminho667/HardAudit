@@ -50,13 +50,20 @@ sans ça, certains contrôles ne peuvent pas lire leur valeur et sont marqués
 | Enregistrer un audit pour plus tard | `python -m hardaudit -o avant.json` |
 | Mesurer les progrès après correction | `python -m hardaudit --compare avant.json` |
 | Comprendre un contrôle | `python -m hardaudit --explain WIN-NET-02` |
+| Adapter au type de machine | `python -m hardaudit --profil perso` (ou `serveur`) |
+| Export SARIF pour un outil de suivi | `python -m hardaudit -o audit.sarif` |
 | Lister les contrôles de ce système | `python -m hardaudit --list` |
 | Auditer un disque Linux monté ailleurs | `python -m hardaudit --root /mnt/disque` |
 | Échouer sous un seuil (script, CI) | `python -m hardaudit --min-score 80` |
 
-Un exemple de rapport sur une machine volontairement mal configurée se trouve
-dans [`docs/exemple-rapport.html`](docs/exemple-rapport.html) et
-[`docs/exemple-rapport.md`](docs/exemple-rapport.md).
+Exemples de rapport, régénérés par `python docs/generer_exemples.py` :
+
+- un PC Windows presque propre, avec un site local en Python qui écoute sur le
+  réseau : [`docs/exemple-rapport-windows.html`](docs/exemple-rapport-windows.html)
+  (profil entreprise) et [`docs/exemple-rapport-windows-perso.html`](docs/exemple-rapport-windows-perso.html) (profil perso) ;
+- un serveur Linux volontairement mal configuré :
+  [`docs/exemple-rapport.html`](docs/exemple-rapport.html) et
+  [`docs/exemple-rapport.md`](docs/exemple-rapport.md).
 
 ## Lire le résultat
 
@@ -66,11 +73,32 @@ Chaque contrôle finit dans un des quatre états :
 - **ECHEC** : le réglage est mauvais, à corriger.
 - **ATTENTION** : pas idéal, ou dépend du contexte (compte pour moitié).
 - **IGNORE** : impossible à vérifier ici (droits, commande absente). Ne compte pas.
+- **HORS_PROFIL** : sans objet pour le profil choisi (voir plus bas). Ne compte pas.
 
 Le **score** pondère chaque contrôle par sa gravité : critique 10, élevée 6,
 moyenne 3, faible 1. Rater un contrôle critique pèse donc dix fois plus que
-rater un contrôle faible. La gravité fixe aussi l'horizon du plan d'action :
-0-6 mois, 6-12 mois ou 12+ mois.
+rater un contrôle faible.
+
+Le **plan d'action** range les écarts en trois périodes : 0-6 mois, 6-12 mois,
+12+ mois. La gravité fixe la période, et un échec avance d'un cran par rapport
+à un simple point à surveiller : un échec de gravité moyenne est à traiter dans
+les six mois. Dans chaque période, les échecs viennent en premier.
+
+## Profils
+
+Les référentiels pensent d'abord au poste d'entreprise. `--profil` adapte les
+gravités au type de machine :
+
+| Profil | Pour | Ce qui change |
+| --- | --- | --- |
+| `entreprise` (défaut) | poste d'un parc géré | rien : référentiel complet |
+| `perso` | PC personnel hors domaine | LLMNR, longueur de mot de passe locale et comptes inactifs pèsent moins ; les stratégies de groupe d'entreprise (verrouillage par GPO, exécution automatique, journalisation PowerShell) et, sous Linux, auditd et l'expiration des mots de passe sortent du score |
+| `serveur` | machine qui rend des services | Bureau à distance, SSH, comptes inactifs et journaux pèsent plus ; SmartScreen moins |
+
+Chaque ajustement est justifié : `--explain WIN-NET-04` affiche ce que chaque
+profil change et pourquoi, et le guide des contrôles les liste tous. Le profil est
+enregistré dans le rapport JSON, et `--compare` prévient si deux audits n'ont pas
+été faits avec le même profil.
 
 Un score de 100 veut dire « les réglages vérifiés sont bons », pas « la machine
 est invulnérable » : l'outil ne voit ni les mots de passe faibles, ni les
@@ -91,6 +119,20 @@ réseau et dans la durée, sur les deux systèmes :
 | Partages ouverts à tous : Samba en invité, exports NFS vers « * » ou avec `no_root_squash`, partages Windows accordés à Tout le monde, Anonyme ou Invités | NET-06 | WIN-NET-07 |
 | Comptes inactifs : comptes encore actifs sans connexion depuis plus de 90 jours | AUTH-06 | WIN-AUTH-07 |
 
+Depuis la 0.4.0, les contrôles de services en écoute **nomment le programme**
+derrière chaque port, et ne détaillent que les ports inhabituels :
+
+```
+[ OK ] WIN-NET-06  Aucun service à risque en écoute sur le réseau
+         constat  : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp.
+                    35 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système
+```
+
+Pour un interpréteur (Python, Node, Java), c'est le script lancé qui est affiché ;
+pour `svchost.exe`, les services Windows qu'il héberge. Les ports habituels
+(découverte réseau, ports RPC dynamiques de Windows, ports UDP dynamiques) sont
+comptés sans être listés.
+
 Le détail de chacun (ce qui est vérifié, pourquoi, comment corriger, référence)
 est dans [`docs/CONTROLES.md`](docs/CONTROLES.md). Ce guide est généré depuis le
 code avec `python -m hardaudit --doc`, il ne peut donc pas être en retard.
@@ -100,12 +142,13 @@ code avec `python -m hardaudit --doc`, il ne peut donc pas être en retard.
 ```
 hardaudit/
   core.py      modèle (fiche de contrôle, résultat, rapport), score, comparaison
-  common.py    règles partagées Linux/Windows (ports à risque, comptes inactifs)
+  common.py    règles partagées Linux/Windows (ports à risque, programme derrière un port, comptes inactifs)
+  profiles.py  profils de machine (entreprise, perso, serveur)
   linux.py     contrôles Linux : lecture de fichiers sous une racine donnée
   windows.py   contrôles Windows : une question PowerShell + une interprétation
-  report.py    rendus terminal, Markdown, JSON, HTML et guide des contrôles
+  report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
   cli.py       ligne de commande
-tests/         105 tests
+tests/         139 tests
 ```
 
 Trois choix de conception :
@@ -136,8 +179,9 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Linux : contrôles testés sur arborescences factices et exécutés sur un système réel.
 - Windows : les 24 contrôles de la 0.2 ont été exécutés sur un Windows 11 réel, et
   les cas d'échec de tous les contrôles sont couverts par des tests avec réponses
-  PowerShell simulées. Les trois contrôles ajoutés en 0.3.0 restent à confirmer sur
-  une machine réelle.
+  PowerShell simulées. Les contrôles ajoutés en 0.3.0 ont été lancés sur un PC réel
+  (premier rapport : 93/100) ; l'identification des programmes derrière les ports
+  (0.4.0) est testée sur réponses simulées et exécutée par la CI sur le runner Windows.
 - `net accounts` est lu par position de ligne pour ne pas dépendre de la langue
   de Windows (testé en français et en anglais).
 
@@ -153,14 +197,20 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
   le pare-feu est vérifié à part.
 - Sous Windows, les ports du socle (135, 139, 445) ne sont pas signalés par
   WIN-NET-06 : ils sont présents sur tout PC et couverts par WIN-NET-02 et WIN-NET-07.
+- Programme derrière un port : sans droits administrateur (Windows) ou sudo
+  (Linux), seuls les programmes du compte courant sont identifiés ; les autres
+  sont signalés « programme non identifié ».
+- SARIF : les résultats portent une localisation logique (le nom de la machine),
+  pas un fichier. Les outils qui exigent un fichier source, comme l'onglet Code
+  scanning de GitHub, ne les afficheront pas.
 - Comptes inactifs : sous Linux, la dernière connexion vient de lastlog ou
   lastlog2 ; sous Windows, de la propriété LastLogon des comptes locaux. Le compte
   qui lance l'audit est exclu, et les comptes de domaine ne sont pas vus.
 
 ## Pistes
 
-- Profils de contrôles (poste perso, serveur, poste d'entreprise).
-- Sortie SARIF pour l'intégration dans des outils de suivi.
+- Profil choisi automatiquement (machine membre d'un domaine ou non, édition Server).
+- Signaler les ports inhabituels qui sont aussi autorisés par une règle du pare-feu.
 
 ## Licence
 

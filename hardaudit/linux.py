@@ -8,6 +8,7 @@ monté ailleurs.
 from __future__ import annotations
 
 import ipaddress
+import os
 import shutil
 import sqlite3
 import stat
@@ -18,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Callable
 
-from .common import judge_inactive, judge_listeners
+from .common import describe_program, judge_inactive, judge_listeners
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
 
 # --------------------------------------------------------------------------
@@ -247,9 +248,10 @@ def _proc_net_addr(hex_addr: str) -> ipaddress.IPv4Address | ipaddress.IPv6Addre
     return addr
 
 
-def network_listeners(root: Path) -> set[tuple[str, int]] | None:
-    """Ports en écoute hors boucle locale, lus dans /proc/net. None si rien n'est lisible."""
-    found: set[tuple[str, int]] = set()
+def _listening_sockets(root: Path) -> dict[tuple[str, int], set[str]] | None:
+    """Ports en écoute hors boucle locale, lus dans /proc/net, avec les inodes de leurs
+    sockets (pour retrouver le programme). None si rien n'est lisible."""
+    found: dict[tuple[str, int], set[str]] = {}
     readable = False
     for name, proto, state in (("tcp", "tcp", "0A"), ("tcp6", "tcp", "0A"),
                                ("udp", "udp", "07"), ("udp6", "udp", "07")):
@@ -271,15 +273,67 @@ def network_listeners(root: Path) -> set[tuple[str, int]] | None:
             if proto == "udp" and remote_port != 0:
                 continue
             if not addr.is_loopback:
-                found.add((proto, int(port, 16)))
+                inodes = found.setdefault((proto, int(port, 16)), set())
+                if len(fields) > 9 and fields[9] != "0":
+                    inodes.add(fields[9])
     return found if readable else None
+
+
+def socket_programs(root: Path, inodes: set[str]) -> dict[str, str]:
+    """Inode de socket -> programme, en parcourant /proc/<pid>/fd. Sans sudo, seuls les
+    processus de l'utilisateur courant sont lisibles : les autres restent inconnus."""
+    owners: dict[str, str] = {}
+    try:
+        pids = [d for d in (root / "proc").iterdir() if d.name.isdigit()]
+    except OSError:
+        return owners
+    for pid in pids:
+        try:
+            fds = list((pid / "fd").iterdir())
+        except OSError:
+            continue
+        mine = set()
+        for fd in fds:
+            try:
+                target = os.readlink(fd)
+            except OSError:
+                continue
+            if target.startswith("socket:[") and target[8:-1] in inodes:
+                mine.add(target[8:-1])
+        if not mine:
+            continue
+        try:
+            args = [a.decode(errors="replace") for a in (pid / "cmdline").read_bytes().split(b"\0") if a]
+        except OSError:
+            args = []
+        comm = (_read(root, f"/proc/{pid.name}/comm") or "").strip()
+        program = describe_program(Path(args[0]).name if args else comm, args)
+        for inode in mine:
+            owners.setdefault(inode, program)
+    return owners
+
+
+def network_listeners(root: Path) -> dict[tuple[str, int], str] | None:
+    """Ports en écoute hors boucle locale -> programme qui écoute ("" si inconnu)."""
+    sockets = _listening_sockets(root)
+    if sockets is None:
+        return None
+    owners = socket_programs(root, set().union(*sockets.values())) if sockets else {}
+    return {port: next((owners[i] for i in sorted(inodes) if i in owners), "")
+            for port, inodes in sockets.items()}
+
+
+def _usual_linux_port(proto: str, port: int, program: str) -> bool:
+    # Port UDP de la plage dynamique : en général un socket client (navigateur, DNS), pas un service
+    return proto == "udp" and port >= 32768
 
 
 def listening_services(root: Path) -> Verdict:
     listeners = network_listeners(root)
     if listeners is None:
         return SKIP, "/proc/net illisible (système non démarré ou disque monté ailleurs)"
-    return judge_listeners(listeners)
+    return judge_listeners(listeners, routine=_usual_linux_port,
+                           hint="Lancer avec sudo pour identifier tous les programmes.")
 
 
 # --- Comptes inactifs ------------------------------------------------------
@@ -538,8 +592,8 @@ _FILE_CHECKS: list[tuple[Spec, Callable[[Path], Verdict]]] = [
        "Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. "
        "Les protocoles en clair (Telnet, FTP) laissent passer les mots de passe lisibles, et certaines bases (Redis, Memcached) "
        "répondent à n'importe qui sans authentification.",
-       "Arrêter et désactiver les services inutiles (systemctl disable --now <service>), "
-       "ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP.",
+       "Le constat nomme le programme derrière chaque port inhabituel. Arrêter et désactiver les services inutiles "
+       "(systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP.",
        "CIS Linux 2.2 ; ISO 27001 A.13.1"), listening_services),
     (S("NET-06", "Aucun partage réseau ouvert à tous", "Réseau", "elevee",
        "Un partage Samba accessible en invité ou un export NFS ouvert à « * » laisse n'importe quelle machine du réseau "

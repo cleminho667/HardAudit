@@ -4,8 +4,9 @@
 
 - Système audité : Linux (système de démonstration volontairement mal configuré)
 - Date : 2026-12-04
+- Profil : serveur (gravités adaptées à ce type de machine, option --profil)
 - Méthode : contrôles automatiques en lecture seule (hardaudit), aucune modification du système.
-- Résultat : **15/100 (niveau E)**, soit 1 contrôles conformes, 11 échecs, 10 points à surveiller, 0 contrôles non vérifiables.
+- Résultat : **11/100 (niveau E)**, soit 0 contrôles conformes, 12 échecs, 10 points à surveiller, 0 contrôles non vérifiables.
 
 ## 2. Risques identifiés
 
@@ -27,10 +28,16 @@
 - Constat : Mode 644 : accessible aux autres utilisateurs
 - Risque : /etc/shadow contient les empreintes des mots de passe. S'il est lisible par tous, n'importe quel compte peut les copier et tenter de les casser hors ligne.
 
+### FILE-02 : Aucun fichier de /etc modifiable par tous
+
+- Gravité : Élevée (échec)
+- Constat : Exemples : /etc/cron.d/nettoyage
+- Risque : /etc contient la configuration du système. Un fichier modifiable par tous permet à un simple utilisateur de changer le comportement de la machine.
+
 ### NET-05 : Aucun service à risque en écoute sur le réseau
 
 - Gravité : Élevée (échec)
-- Constat : Service en clair ou sans authentification : 23/tcp (Telnet). 1 port(s) ouvert(s) au réseau
+- Constat : Service en clair ou sans authentification : inetd sur 23/tcp (Telnet). À examiner : sshd sur 22/tcp ; node (server.js) sur 3000/tcp. 3 port(s) ouvert(s) au réseau
 - Risque : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Les protocoles en clair (Telnet, FTP) laissent passer les mots de passe lisibles, et certaines bases (Redis, Memcached) répondent à n'importe qui sans authentification.
 
 ### NET-06 : Aucun partage réseau ouvert à tous
@@ -51,6 +58,12 @@
 - Constat : PermitRootLogin yes
 - Risque : Root existe sur toutes les machines Linux : c'est le premier compte que les robots essaient de deviner. L'interdire oblige à passer par un compte nominatif puis sudo, ce qui laisse une trace de qui a fait quoi.
 
+### SSH-02 : Authentification SSH par clé plutôt que par mot de passe
+
+- Gravité : Élevée (échec)
+- Constat : PasswordAuthentication yes
+- Risque : Un mot de passe peut être deviné par essais successifs, une clé SSH non. Couper l'authentification par mot de passe rend ces attaques par force brute inutiles.
+
 ### KERN-01 : ASLR activé au niveau maximal
 
 - Gravité : Moyenne (échec)
@@ -69,11 +82,11 @@
 - Constat : net.ipv4.tcp_syncookies = 0
 - Risque : Les SYN cookies permettent de continuer à accepter des connexions pendant une inondation de demandes de connexion (SYN flood), une attaque par déni de service classique.
 
-### SSH-02 : Authentification SSH par clé plutôt que par mot de passe
+### AUTH-06 : Aucun compte utilisateur inactif
 
-- Gravité : Moyenne (échec)
-- Constat : PasswordAuthentication yes
-- Risque : Un mot de passe peut être deviné par essais successifs, une clé SSH non. Couper l'authentification par mot de passe rend ces attaques par force brute inutiles.
+- Gravité : Élevée (à surveiller)
+- Constat : Comptes inutilisés depuis plus de 90 jours : clem (dernière connexion il y a 367 j), invite (jamais connecté, compte de 1791 j), stagiaire (jamais connecté, compte de 1991 j)
+- Risque : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
 
 ### AUTH-04 : Pas de sudo sans mot de passe
 
@@ -81,11 +94,17 @@
 - Constat : Règles sans mot de passe : sudoers : clem ALL=(ALL) NOPASSWD: ALL
 - Risque : Avec NOPASSWD, quiconque prend la main sur la session de l'utilisateur devient administrateur sans obstacle. Redemander le mot de passe garde une barrière entre le compte et les droits root.
 
-### AUTH-06 : Aucun compte utilisateur inactif
+### LOG-01 : Journal d'audit système (auditd)
 
 - Gravité : Moyenne (à surveiller)
-- Constat : Comptes inutilisés depuis plus de 90 jours : stagiaire (jamais connecté, compte de 1791 j)
-- Risque : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
+- Constat : auditd non installé : pas de journal d'audit système
+- Risque : Sans journal d'audit, impossible de reconstituer après coup qui a modifié quoi. C'est la base de la détection et de l'analyse d'incident.
+
+### SSH-03 : Nombre d'essais SSH limité
+
+- Gravité : Moyenne (à surveiller)
+- Constat : MaxAuthTries 6 (6 par défaut)
+- Risque : Limiter les tentatives par connexion ralentit le devinage de mots de passe et rend les essais plus visibles dans les journaux.
 
 ### AUTH-01 : Expiration des mots de passe définie
 
@@ -117,23 +136,11 @@
 - Constat : fs.suid_dumpable = 2
 - Risque : Un core dump est une copie de la mémoire d'un programme planté. Celui d'un programme privilégié peut contenir des mots de passe ou des clés.
 
-### LOG-01 : Journal d'audit système (auditd)
-
-- Gravité : Faible (à surveiller)
-- Constat : auditd non installé : pas de journal d'audit système
-- Risque : Sans journal d'audit, impossible de reconstituer après coup qui a modifié quoi. C'est la base de la détection et de l'analyse d'incident.
-
 ### NET-01 : Routage IP désactivé
 
 - Gravité : Faible (à surveiller)
 - Constat : net.ipv4.ip_forward = 1
 - Risque : Un poste qui route les paquets peut servir de passerelle entre deux réseaux censés être séparés. Normal sur un routeur, un hôte Docker ou un VPN, pas ailleurs.
-
-### SSH-03 : Nombre d'essais SSH limité
-
-- Gravité : Faible (à surveiller)
-- Constat : MaxAuthTries 6 (6 par défaut)
-- Risque : Limiter les tentatives par connexion ralentit le devinage de mots de passe et rend les essais plus visibles dans les journaux.
 
 ## 3. Mesures recommandées
 
@@ -142,57 +149,61 @@
 | AUTH-02 | Supprimer ou renuméroter tout compte UID 0 autre que root, et chercher d'où il vient. | CIS Linux 6.2 |
 | AUTH-03 | Verrouiller le compte (passwd -l <compte>) ou lui définir un mot de passe. | CIS Linux 6.2 |
 | FILE-01 | chmod 640 /etc/shadow, propriétaire root:shadow. | CIS Linux 6.1 |
-| NET-05 | Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
+| FILE-02 | Retirer le droit d'écriture « autres » : chmod o-w <fichier>. | CIS Linux 6.1 |
+| NET-05 | Le constat nomme le programme derrière chaque port inhabituel. Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
 | NET-06 | Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, en lecture seule si possible, sans no_root_squash. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
 | PATCH-01 | Debian/Ubuntu : installer unattended-upgrades. RHEL/Fedora : dnf-automatic. | ISO 27001 A.12.6 |
 | SSH-01 | Dans /etc/ssh/sshd_config : PermitRootLogin no, puis recharger sshd. | CIS Linux 5.2 ; ISO 27001 A.9 |
+| SSH-02 | Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no. | CIS Linux 5.2 |
 | KERN-01 | sysctl -w kernel.randomize_va_space=2 et le fixer dans /etc/sysctl.d/. | CIS Linux 1.5 |
 | NET-03 | sysctl -w net.ipv4.conf.all.accept_redirects=0. | CIS Linux 3.2 |
 | NET-04 | sysctl -w net.ipv4.tcp_syncookies=1. | CIS Linux 3.2 |
-| SSH-02 | Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no. | CIS Linux 5.2 |
-| AUTH-04 | Retirer NOPASSWD des règles sudoers qui n'en ont pas un besoin justifié. | Principe du moindre privilège (LAA module 1) |
 | AUTH-06 | Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd. | CIS Linux 5.4.1 ; ISO 27001 A.9.2.6 |
+| AUTH-04 | Retirer NOPASSWD des règles sudoers qui n'en ont pas un besoin justifié. | Principe du moindre privilège (LAA module 1) |
+| LOG-01 | Installer et activer auditd. | ISO 27001 A.12.4 |
+| SSH-03 | Dans /etc/ssh/sshd_config : MaxAuthTries 4. | CIS Linux 5.2 |
 | AUTH-01 | Dans /etc/login.defs : PASS_MAX_DAYS 365 (ou moins selon la politique). | ISO 27001 A.9.4 |
 | AUTH-05 | Dans /etc/login.defs : UMASK 027. | CIS Linux 5.4 |
 | FILE-03 | Monter /tmp sur une partition ou un tmpfs avec les options nosuid,nodev. | CIS Linux 1.1 |
 | KERN-02 | sysctl -w kernel.dmesg_restrict=1. | CIS Linux 1.5 |
 | KERN-03 | sysctl -w fs.suid_dumpable=0. | CIS Linux 1.5 |
-| LOG-01 | Installer et activer auditd. | ISO 27001 A.12.4 |
 | NET-01 | sysctl -w net.ipv4.ip_forward=0 (sauf besoin justifié). | CIS Linux 3.1 |
-| SSH-03 | Dans /etc/ssh/sshd_config : MaxAuthTries 4. | CIS Linux 5.2 |
 
 ## 4. Plan d'action priorisé
 
+Un échec passe un cran plus tôt qu'un point à surveiller de même gravité ; dans chaque période, les échecs viennent en premier.
+
 ### 0-6 mois
-- [ ] AUTH-02 : Un seul compte avec l'UID 0
-- [ ] AUTH-03 : Aucun compte sans mot de passe
-- [ ] FILE-01 : /etc/shadow non lisible par tous
-- [ ] NET-05 : Aucun service à risque en écoute sur le réseau
-- [ ] NET-06 : Aucun partage réseau ouvert à tous
-- [ ] PATCH-01 : Mises à jour de sécurité automatiques
-- [ ] SSH-01 : Connexion SSH directe en root désactivée
+- [ ] AUTH-02 : Un seul compte avec l'UID 0 (échec, gravité critique)
+- [ ] AUTH-03 : Aucun compte sans mot de passe (échec, gravité critique)
+- [ ] FILE-01 : /etc/shadow non lisible par tous (échec, gravité critique)
+- [ ] FILE-02 : Aucun fichier de /etc modifiable par tous (échec, gravité élevée)
+- [ ] NET-05 : Aucun service à risque en écoute sur le réseau (échec, gravité élevée)
+- [ ] NET-06 : Aucun partage réseau ouvert à tous (échec, gravité élevée)
+- [ ] PATCH-01 : Mises à jour de sécurité automatiques (échec, gravité élevée)
+- [ ] SSH-01 : Connexion SSH directe en root désactivée (échec, gravité élevée)
+- [ ] SSH-02 : Authentification SSH par clé plutôt que par mot de passe (échec, gravité élevée)
+- [ ] KERN-01 : ASLR activé au niveau maximal (échec, gravité moyenne)
+- [ ] NET-03 : Redirections ICMP refusées (échec, gravité moyenne)
+- [ ] NET-04 : Protection SYN cookies active (échec, gravité moyenne)
+- [ ] AUTH-06 : Aucun compte utilisateur inactif (à surveiller, gravité élevée)
 
 ### 6-12 mois
-- [ ] KERN-01 : ASLR activé au niveau maximal
-- [ ] NET-03 : Redirections ICMP refusées
-- [ ] NET-04 : Protection SYN cookies active
-- [ ] SSH-02 : Authentification SSH par clé plutôt que par mot de passe
-- [ ] AUTH-04 : Pas de sudo sans mot de passe
-- [ ] AUTH-06 : Aucun compte utilisateur inactif
+- [ ] AUTH-04 : Pas de sudo sans mot de passe (à surveiller, gravité moyenne)
+- [ ] LOG-01 : Journal d'audit système (auditd) (à surveiller, gravité moyenne)
+- [ ] SSH-03 : Nombre d'essais SSH limité (à surveiller, gravité moyenne)
 
 ### 12+ mois
-- [ ] AUTH-01 : Expiration des mots de passe définie
-- [ ] AUTH-05 : Masque de création de fichiers restrictif
-- [ ] FILE-03 : /tmp isolé avec nosuid et nodev
-- [ ] KERN-02 : Journal du noyau réservé aux administrateurs
-- [ ] KERN-03 : Pas de core dump pour les programmes privilégiés
-- [ ] LOG-01 : Journal d'audit système (auditd)
-- [ ] NET-01 : Routage IP désactivé
-- [ ] SSH-03 : Nombre d'essais SSH limité
+- [ ] AUTH-01 : Expiration des mots de passe définie (à surveiller, gravité faible)
+- [ ] AUTH-05 : Masque de création de fichiers restrictif (à surveiller, gravité faible)
+- [ ] FILE-03 : /tmp isolé avec nosuid et nodev (à surveiller, gravité faible)
+- [ ] KERN-02 : Journal du noyau réservé aux administrateurs (à surveiller, gravité faible)
+- [ ] KERN-03 : Pas de core dump pour les programmes privilégiés (à surveiller, gravité faible)
+- [ ] NET-01 : Routage IP désactivé (à surveiller, gravité faible)
 
 ## 5. Conclusion
 
-Les écarts de gravité critique ou élevée sont à traiter en priorité. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
+12 échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
 
 ## 6. Annexes
 
@@ -202,4 +213,4 @@ Les écarts de gravité critique ou élevée sont à traiter en priorité. Un no
 
 ### Contrôles conformes
 
-- FILE-02 : Aucun fichier de /etc modifiable par tous
+- Aucun.

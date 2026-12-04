@@ -1,5 +1,41 @@
 # Journal des modifications
 
+## 0.4.0
+
+Améliorations tirées du premier rapport réel sur un PC Windows (93/100) :
+
+- **Programme derrière chaque port** (NET-05, WIN-NET-06) : le constat nomme le
+  programme qui écoute, par exemple « pythonw.exe (serveur.py) sur 8080/tcp,
+  8443/tcp ». Pour un interpréteur (Python, Node, Java…), c'est le script qui est
+  affiché ; pour svchost, les services hébergés. Windows lit Win32_Process et
+  Win32_Service, Linux relie les sockets de /proc/net aux processus via /proc/<pid>/fd.
+  Sans droits administrateur ou sudo, les programmes des autres comptes restent
+  « non identifiés » et le constat le dit.
+- **Liste des ports allégée** : les ports habituels du système (découverte réseau,
+  ports RPC dynamiques de Windows, ports UDP dynamiques, Optimisation de la
+  distribution…) sont comptés sans être détaillés ; les ports inhabituels sont
+  regroupés par programme sous « À examiner ». Un contrôle conforme qui a quelque
+  chose à examiner l'affiche dans le terminal (sans --verbose) et dans une section
+  « Points à examiner » des rapports Markdown et HTML.
+- **Plan priorisé : les échecs d'abord**. Un échec avance d'un cran dans le plan
+  (un échec de gravité moyenne passe en 0-6 mois) et, dans chaque période, les
+  échecs précèdent les points à surveiller. Le plan apparaît aussi dans le terminal.
+- **Profils** (`--profil entreprise|perso|serveur`, entreprise par défaut) : un
+  profil change la gravité de certains contrôles ou les déclare hors profil (ni
+  exécutés ni comptés). En perso, LLMNR et la longueur de mot de passe locale
+  pèsent moins, les stratégies purement d'entreprise (verrouillage par GPO,
+  exécution automatique, journalisation PowerShell, auditd, expiration des mots de
+  passe) sortent du score. En serveur, RDP, SSH, comptes inactifs et journaux
+  pèsent plus. Le profil est enregistré dans le JSON et `--compare` prévient si
+  les deux audits n'ont pas le même profil.
+- **Sortie SARIF 2.1.0** (`--format sarif` ou `-o audit.sarif`) pour les outils de
+  suivi (DefectDojo, visionneuse SARIF de VS Code…).
+- `--explain` et le guide des contrôles indiquent l'horizon en cas d'échec et les
+  ajustements de chaque profil.
+- Exemples de rapport régénérés par `docs/generer_exemples.py`, avec un exemple
+  Windows (profils entreprise et perso).
+- 139 tests (34 nouveaux).
+
 ## 0.3.0
 
 Trois nouveaux contrôles, sur Linux et sur Windows (50 contrôles au total) :
