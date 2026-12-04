@@ -279,7 +279,7 @@ _CHECKS: list[tuple[Spec, str, Callable[[str], Verdict]]] = [
        "(Revoke-SmbShareAccess) et n'accorder l'accès qu'aux comptes ou groupes qui en ont besoin.",
        "CIS Windows 2.3.10 ; ISO 27001 A.9.4"),
      "'#partages'; "
-     "Get-SmbShare -Special $false -ErrorAction Stop | ForEach-Object { $n = $_.Name; "
+     "Get-SmbShare -ErrorAction Stop | Where-Object { -not $_.Special } | ForEach-Object { $n = $_.Name; "
      "Get-SmbShareAccess -Name $n -ErrorAction Stop | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $a = $_; "
      "try { $sid = (New-Object Security.Principal.NTAccount($a.AccountName)).Translate([Security.Principal.SecurityIdentifier]).Value } "
      "catch { $sid = $a.AccountName }; $n + ';' + $a.AccessRight + ';' + $sid } }",
