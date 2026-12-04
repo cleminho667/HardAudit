@@ -21,12 +21,13 @@
   mshta/regsvr32/certutil détournés, non signé dans Temp ou Téléchargements,
   signature invalide, Winlogon détourné, ld.so.preload, reverse shell, programme
   dans /tmp ou /dev/shm, script modifiable par tous lancé par root. À vérifier :
-  non signé dans AppData/ProgramData, script lancé depuis ces dossiers, programme
+  non signé dans le profil (AppData) ou modifiable par tous selon ses droits NTFS,
+  script lancé depuis le profil, programme
   d'un dossier personnel lancé en root, chemin de service sans guillemets.
   Programme introuvable : « à examiner », sans pénalité.
 - Script de correction : commandes en commentaire pour examiner et désactiver
   (réversible) les entrées signalées.
-- 209 tests, dont l'analyse syntaxique de toutes les questions PowerShell (CI) et
+- 214 tests, dont l'analyse syntaxique de toutes les questions PowerShell (CI) et
   leur exécution réelle sur le runner Windows.
 
 ## 0.5.0

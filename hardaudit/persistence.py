@@ -45,6 +45,7 @@ class Entry:
     signature: str = ""  # Windows : Valid, NotSigned, HashMismatch, Absent, Systeme… (vide sous Linux)
     signer: str = ""
     disabled: bool = False
+    writable: bool = False   # Windows : le fichier est modifiable par tous les utilisateurs (droits NTFS)
 
 
 def _short(text: str, limit: int = 90) -> str:
@@ -82,11 +83,13 @@ def judge_entries(items: list[tuple[Entry, str, str]], inventory: str) -> Verdic
 _WIN_SUSPECT_DIR = re.compile(
     r"(?i)\\(AppData\\Local\\Temp|Windows\\Temp|Temp|Tmp|Downloads|Users\\Public|\$Recycle\.Bin|INetCache"
     r"|Temporary Internet Files)\\")
-# Dossiers modifiables par n'importe quel programme de l'utilisateur, sans droits administrateur.
-_WIN_USER_DIR = re.compile(r"(?i)\\(AppData|ProgramData|Users\\Public)\\")
+# Profil de l'utilisateur : tout programme lancé dans sa session peut y écrire, sans droits administrateur.
+# Ailleurs (Program Files, ProgramData…), on lit les vrais droits NTFS du fichier (champ writable) :
+# un programme installé dans ProgramData par un administrateur n'est en général pas modifiable.
+_WIN_USER_DIR = re.compile(r"(?i)\\(AppData|Users\\Public)\\")
 # Script ou bibliothèque lancé depuis un de ces dossiers (par wscript, rundll32, powershell…).
 _WIN_SCRIPT_IN_USER_DIR = re.compile(
-    r"(?i)[a-z]:\\([^\"]*?\\)?(AppData|ProgramData|Users\\Public)\\[^\"]*?\.(vbs|vbe|js|jse|wsf|hta|ps1|bat|cmd|dll|scr)\b")
+    r"(?i)[a-z]:\\([^\"]*?\\)?(AppData|Users\\Public)\\[^\"]*?\.(vbs|vbe|js|jse|wsf|hta|ps1|bat|cmd|dll|scr)\b")
 # Formes de commande typiques des attaques (« living off the land »).
 _WIN_ATTACK_PATTERNS = [
     (re.compile(r"(?i)\s-e(nc|ncodedcommand)?\s+[A-Za-z0-9+/=]{16,}"), "commande PowerShell encodée"),
@@ -100,6 +103,12 @@ _WIN_ATTACK_PATTERNS = [
     (re.compile(r"(?i)\bbitsadmin(\.exe)?\b.*/transfer"), "bitsadmin utilisé pour télécharger"),
 ]
 _TRUSTED = ("Valid", "Systeme")
+_SIGNATURE_LABEL = {"NotSigned": "non signé", "NotSupportedFileFormat": "non signé",
+                    "NotTrusted": "signature d'un éditeur non reconnu"}
+
+
+def _unsigned(e: Entry) -> str:
+    return _SIGNATURE_LABEL.get(e.signature, "signature non vérifiable")
 
 
 def classify_windows(e: Entry) -> tuple[str, str]:
@@ -114,11 +123,14 @@ def classify_windows(e: Entry) -> tuple[str, str]:
     if _WIN_SUSPECT_DIR.search(e.command) or _WIN_SUSPECT_DIR.search(e.path):
         if e.signature == "Valid":
             return CHECK, f"lancé depuis un dossier temporaire ou de téléchargement, signé {e.signer or 'par un éditeur'}"
-        return SUSPECT, f"non signé, lancé depuis un dossier temporaire ou de téléchargement : {_short(e.path or e.command, 70)}"
+        return SUSPECT, f"{_unsigned(e)}, lancé depuis un dossier temporaire ou de téléchargement : {_short(e.path or e.command, 70)}"
     if e.signature == "Absent":
         return ORPHAN, _short(e.path, 70)
-    if _WIN_USER_DIR.search(e.path) and e.signature not in _TRUSTED:
-        return CHECK, f"non signé, dans un dossier modifiable sans droits administrateur : {_short(e.path, 70)}"
+    if e.signature not in _TRUSTED:
+        if e.writable:
+            return CHECK, f"{_unsigned(e)}, modifiable par tous les utilisateurs (droits NTFS) : {_short(e.path, 70)}"
+        if _WIN_USER_DIR.search(e.path):
+            return CHECK, f"{_unsigned(e)}, dans le profil utilisateur (modifiable sans droits administrateur) : {_short(e.path, 70)}"
     script = _WIN_SCRIPT_IN_USER_DIR.search(e.command)
     if script:
         return CHECK, f"script lancé depuis un dossier modifiable sans droits administrateur : {_short(script.group(0), 70)}"
@@ -137,7 +149,7 @@ def unquoted_service_path(command: str) -> bool:
 
 
 def parse_windows_entries(out: str, marker: str) -> list[Entry] | None:
-    """Lignes « source⇥nom⇥commande⇥chemin⇥signature⇥éditeur⇥désactivé » après un marqueur."""
+    """Lignes « source⇥nom⇥commande⇥chemin⇥signature⇥éditeur⇥désactivé⇥modifiable » après un marqueur."""
     lines = out.splitlines()
     if not lines or lines[0].strip() != marker:
         return None
@@ -146,9 +158,9 @@ def parse_windows_entries(out: str, marker: str) -> list[Entry] | None:
         f = line.rstrip("\r").split("\t")
         if len(f) < 3 or not f[1].strip():
             continue
-        f += [""] * (7 - len(f))
+        f += [""] * (8 - len(f))
         entries.append(Entry(f[0], f[1].strip(), f[2].strip(), f[3].strip(), f[4].strip(), f[5].strip(),
-                             f[6].strip().lower() in ("off", "true", "1")))
+                             f[6].strip().lower() in ("off", "true", "1"), f[7].strip().lower() == "w"))
     return entries
 
 
@@ -236,8 +248,16 @@ _PS_FUNCS = (
     "else { $s = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction SilentlyContinue; $n = ''; "
     "if ($s.SignerCertificate) { $n = $s.SignerCertificate.GetNameInfo('SimpleName', $false) }; "
     "$r = [string]$s.Status + \"`t\" + $n } } catch { $r = \"Illisible`t\" }; $cache[$p] = $r; $r }; "
+    # Fichier modifiable par Tout le monde, Utilisateurs authentifiés ou Utilisateurs (SID, indépendants de la
+    # langue) : écriture des données (0x2), changement des droits (0x40000) ou appropriation (0x80000).
+    "$ecrit = @{}; function Ecrit([string]$p) { if (-not $p -or $p -like \"$env:windir\\*\") { return '' }; "
+    "if ($ecrit.ContainsKey($p)) { return $ecrit[$p] }; $r = ''; try { "
+    "foreach ($a in (Get-Acl -LiteralPath $p -ErrorAction Stop).Access) { "
+    "if ($a.AccessControlType -ne 'Allow' -or ([int]$a.FileSystemRights -band 0xC0002) -eq 0) { continue }; "
+    "try { $sid = $a.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { continue }; "
+    "if ('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545' -contains $sid) { $r = 'w'; break } } } catch { }; $ecrit[$p] = $r; $r }; "
     "function Ligne($src, $nom, [string]$cmd, $off) { $cmd = $cmd -replace \"[`t`r`n]\", ' '; $p = Chemin $cmd; "
-    "($src, $nom, $cmd, $p, (Sig $p), [string]$off) -join \"`t\" }; "
+    "($src, $nom, $cmd, $p, (Sig $p), [string]$off, (Ecrit $p)) -join \"`t\" }; "
 )
 
 _RUN = "\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion"

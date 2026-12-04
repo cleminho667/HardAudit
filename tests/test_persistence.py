@@ -15,8 +15,8 @@ from hardaudit.persistence import CHECK, OFF, OK, ORPHAN, SUSPECT, Entry, classi
 APPDATA = "C:\\Users\\clem\\AppData\\Local"
 
 
-def entry(command, path="", signature="Valid", signer="Éditeur", disabled=False):
-    return Entry("HKCU:\\Run", "test", command, path, signature, signer, disabled)
+def entry(command, path="", signature="Valid", signer="Éditeur", disabled=False, writable=False):
+    return Entry("HKCU:\\Run", "test", command, path, signature, signer, disabled, writable)
 
 
 # ---------------------------------------------------------------- Windows
@@ -43,7 +43,14 @@ def entry(command, path="", signature="Valid", signer="Éditeur", disabled=False
     (entry(f'"{APPDATA}\\Outil\\outil.exe"', f"{APPDATA}\\Outil\\outil.exe", "NotSigned", ""), CHECK),
     (entry(f'wscript.exe "C:\\Users\\clem\\AppData\\Roaming\\x\\run.vbs"', "C:\\Windows\\System32\\wscript.exe",
            "Systeme"), CHECK),
-    (entry(f"rundll32.exe C:\\ProgramData\\lib\\x.dll,Start", "C:\\Windows\\System32\\rundll32.exe", "Systeme"), CHECK),
+    (entry(f"rundll32.exe C:\\Users\\clem\\AppData\\Roaming\\x.dll,Start", "C:\\Windows\\System32\\rundll32.exe",
+           "Systeme"), CHECK),
+    (entry('"C:\\Outils\\agent.exe"', "C:\\Outils\\agent.exe", "NotSigned", "", writable=True), CHECK),
+    # ProgramData : jugé sur les vrais droits NTFS. Defender y vit, protégé, signature illisible sans admin.
+    (entry('"C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18\\MsMpEng.exe"',
+           "C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18\\MsMpEng.exe", "UnknownError", ""), OK),
+    (entry('"C:\\ProgramData\\Outil\\svc.exe"', "C:\\ProgramData\\Outil\\svc.exe", "NotSigned", ""), OK),
+    (entry('"C:\\ProgramData\\Outil\\svc.exe"', "C:\\ProgramData\\Outil\\svc.exe", "NotSigned", "", writable=True), CHECK),
     # Divers
     (entry('"C:\\Program Files\\Ancien\\vieux.exe"', "C:\\Program Files\\Ancien\\vieux.exe", "Absent", ""), ORPHAN),
     (entry(f'"{APPDATA}\\Temp\\x.exe"', f"{APPDATA}\\Temp\\x.exe", "NotSigned", "", disabled=True), OFF),
@@ -98,6 +105,12 @@ def test_task_name_keeps_its_folder():
                             "C:\\Windows\\Temp\\a.exe", "NotSigned", "", ""))
     status, evidence = persistence.judge_tasks_windows(out)
     assert status == FAIL and "Microsoft\\Windows\\Update\\Check" in evidence
+
+
+def test_writable_flag_is_read_from_the_last_column():
+    line = ("service", "Agent", '"C:\\Outils\\a.exe"', "C:\\Outils\\a.exe", "NotSigned", "", "", "w")
+    status, evidence = persistence.judge_services_windows(_rows("#services", line))
+    assert status == WARN and "droits NTFS" in evidence
 
 
 def test_many_findings_are_capped():

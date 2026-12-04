@@ -176,7 +176,7 @@ un logiciel malveillant s'installe pour survivre au redémarrage :
 | --- | --- | --- |
 | Lancement au démarrage : clés Run, dossiers Démarrage, Winlogon (Windows) ; unités systemd, rc.local, lancement de session, `/etc/ld.so.preload` (Linux) | PERS-01 | WIN-PERS-01 |
 | Tâches planifiées : toutes les tâches actives, y compris sous `\Microsoft\` (Windows) ; cron système et utilisateurs, cron.daily…, at (Linux) | PERS-02 | WIN-PERS-02 |
-| Services automatiques : programme non signé dans un dossier modifiable sans droits admin, chemin sans guillemets | | WIN-PERS-03 |
+| Services automatiques : programme non signé que n'importe quel utilisateur peut remplacer (profil utilisateur ou droits NTFS trop larges), chemin sans guillemets | | WIN-PERS-03 |
 
 Une entrée n'est **pas jugée sur son nom** mais sur des faits vérifiables : la
 signature numérique de l'éditeur, l'emplacement du programme et la forme de la
@@ -203,7 +203,7 @@ hardaudit/
   persistence.py  contrôles de persistance (démarrage, tâches planifiées, services, cron, systemd)
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         209 tests
+tests/         214 tests
 ```
 
 Trois choix de conception :
@@ -271,7 +271,8 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 
 - Persistance : la signature est vérifiée sur le programme lancé, pas sur un
   script passé en argument (un `.vbs` lancé par wscript est seulement signalé « à
-  vérifier » s'il est dans AppData ou ProgramData). Les unités systemd et tâches
+  vérifier » s'il est dans le profil utilisateur). Hors du profil, les droits NTFS
+  du programme sont lus ; ceux de son dossier ne le sont pas. Les unités systemd et tâches
   cron fournies par les paquets (`/usr/lib/systemd`, `/lib`) ne sont pas relues.
   Les questions PowerShell sont vérifiées sur le runner Windows de la CI, pas
   encore sur un PC de joueur réel.
