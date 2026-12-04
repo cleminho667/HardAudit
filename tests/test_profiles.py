@@ -75,3 +75,13 @@ def test_cli_list_with_profile(monkeypatch, capsys, profile, expected):
 def test_cli_rejects_unknown_profile(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--profil", "fusee"])
+
+
+def test_failure_lowered_by_profile_stays_in_first_period():
+    # Rapport réel en profil perso : WIN-AUTH-03 en échec, abaissé en gravité faible,
+    # laissait la colonne « 0-6 mois » vide.
+    checks = [Check(Spec("WIN-AUTH-03", "Longueur", "Comptes", "moyenne", "w", "f"), lambda: (FAIL, "0 caractère"))]
+    report = run_checks(profiles.apply(checks, profiles.get("perso")), "Windows 11", "pc", profile="perso")
+    assert report.results[0].severity == "faible" and report.results[0].horizon == "0-6 mois"
+    plan = to_markdown(report).split("### 0-6 mois")[1].split("### 6-12 mois")[0]
+    assert "WIN-AUTH-03" in plan and "Rien à planifier" not in plan

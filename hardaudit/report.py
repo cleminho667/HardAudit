@@ -12,8 +12,8 @@ from .core import (FAIL, HORIZONS, NA, PASS, SEVERITY, SEVERITY_ORDER, SKIP, WAR
 MARK = {PASS: "[ OK ]", FAIL: "[FAIL]", WARN: "[WARN]", SKIP: "[ -- ]", NA: "[ NA ]"}
 SEV_LABEL = {"critique": "Critique", "elevee": "Élevée", "moyenne": "Moyenne", "faible": "Faible"}
 STATUS_LABEL = {PASS: "Conforme", FAIL: "Échec", WARN: "À surveiller", SKIP: "Non vérifiable", NA: "Hors profil"}
-PLAN_NOTE = ("Un échec passe un cran plus tôt qu'un point à surveiller de même gravité ; "
-             "dans chaque période, les échecs viennent en premier.")
+PLAN_NOTE = ("Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la gravité fixe "
+             "la période des points à surveiller. Dans chaque période, les échecs viennent en premier.")
 
 
 def grade(score: int) -> str:

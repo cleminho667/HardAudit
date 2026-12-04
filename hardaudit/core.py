@@ -30,10 +30,11 @@ HORIZONS = ("0-6 mois", "6-12 mois", "12+ mois")
 
 
 def horizon_for(severity: str, status: str) -> str:
-    """Horizon du plan d'action. Un échec avance d'un cran : un réglage franchement
-    mauvais passe avant un point simplement à surveiller de même gravité."""
-    i = HORIZONS.index(SEVERITY[severity][1])
-    return HORIZONS[max(0, i - 1)] if status == FAIL else HORIZONS[i]
+    """Horizon du plan d'action. Un échec est toujours à traiter dans les six mois,
+    quelle que soit sa gravité (même abaissée par un profil) : un réglage franchement
+    mauvais passe avant un point simplement à surveiller. La gravité ne fixe l'horizon
+    que des points à surveiller."""
+    return HORIZONS[0] if status == FAIL else SEVERITY[severity][1]
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ class Spec:
 
     @property
     def horizon(self) -> str:
-        """Horizon d'un point à surveiller ; un échec avance d'un cran (horizon_for)."""
+        """Horizon d'un point à surveiller ; un échec va toujours en 0-6 mois (horizon_for)."""
         return SEVERITY[self.severity][1]
 
 

@@ -32,7 +32,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### SSH-03 : Nombre d'essais SSH limité
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Limiter les tentatives par connexion ralentit le devinage de mots de passe et rend les essais plus visibles dans les journaux.
 - **Correction** : Dans /etc/ssh/sshd_config : MaxAuthTries 4.
 - **Référence** : CIS Linux 5.2
@@ -42,7 +42,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### AUTH-01 : Expiration des mots de passe définie
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un mot de passe qui n'expire jamais reste valable des années après une fuite. Une durée de vie maximale limite le temps pendant lequel un mot de passe volé est utilisable.
 - **Correction** : Dans /etc/login.defs : PASS_MAX_DAYS 365 (ou moins selon la politique).
 - **Référence** : ISO 27001 A.9.4
@@ -71,7 +71,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### AUTH-05 : Masque de création de fichiers restrictif
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le umask fixe les droits par défaut des nouveaux fichiers. Avec 022, tout ce qu'un utilisateur crée est lisible par les autres comptes de la machine.
 - **Correction** : Dans /etc/login.defs : UMASK 027.
 - **Référence** : CIS Linux 5.4
@@ -111,7 +111,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### FILE-03 : /tmp isolé avec nosuid et nodev
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : /tmp est le dossier où tout le monde peut écrire. Les options nosuid et nodev empêchent d'y déposer un programme qui s'exécuterait avec des droits élevés.
 - **Correction** : Monter /tmp sur une partition ou un tmpfs avec les options nosuid,nodev.
 - **Référence** : CIS Linux 1.1
@@ -120,7 +120,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### LOG-01 : Journal d'audit système (auditd)
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Sans journal d'audit, impossible de reconstituer après coup qui a modifié quoi. C'est la base de la détection et de l'analyse d'incident.
 - **Correction** : Installer et activer auditd.
 - **Référence** : ISO 27001 A.12.4
@@ -137,14 +137,14 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### KERN-02 : Journal du noyau réservé aux administrateurs
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le journal du noyau (dmesg) révèle des adresses mémoire et des détails matériels utiles pour préparer une attaque.
 - **Correction** : sysctl -w kernel.dmesg_restrict=1.
 - **Référence** : CIS Linux 1.5
 
 #### KERN-03 : Pas de core dump pour les programmes privilégiés
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un core dump est une copie de la mémoire d'un programme planté. Celui d'un programme privilégié peut contenir des mots de passe ou des clés.
 - **Correction** : sysctl -w fs.suid_dumpable=0.
 - **Référence** : CIS Linux 1.5
@@ -153,7 +153,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### NET-01 : Routage IP désactivé
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un poste qui route les paquets peut servir de passerelle entre deux réseaux censés être séparés. Normal sur un routeur, un hôte Docker ou un VPN, pas ailleurs.
 - **Correction** : sysctl -w net.ipv4.ip_forward=0 (sauf besoin justifié).
 - **Référence** : CIS Linux 3.1
@@ -283,7 +283,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### WIN-AUTH-06 : Verrouillage automatique de la session
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un PC laissé ouvert et sans surveillance donne accès à tout ce que la session peut faire. Le verrouillage automatique limite cette fenêtre à quelques minutes.
 - **Correction** : Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins.
 - **Référence** : CIS Windows 2.3.7
@@ -326,7 +326,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### WIN-LOG-01 : Journalisation des scripts PowerShell
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Cette option enregistre dans le journal Windows le contenu des scripts PowerShell exécutés. Après un incident, c'est souvent la seule trace de ce qui a réellement été lancé.
 - **Correction** : Stratégie : Composants Windows > Windows PowerShell > Activer la journalisation de blocs de scripts.
 - **Référence** : ISO 27001 A.12.4
@@ -357,7 +357,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 
 #### WIN-SYS-04 : Exécution automatique des supports amovibles désactivée
 
-- **Gravité** : Faible (poids 1, horizon 12+ mois, 6-12 mois en cas d'échec)
+- **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Avec l'exécution automatique, brancher une clé USB peut suffire à lancer un programme. La désactiver oblige à ouvrir le contenu volontairement.
 - **Correction** : Stratégie « Désactiver l'exécution automatique » sur tous les lecteurs (NoDriveTypeAutoRun = 255).
 - **Référence** : CIS Windows 18.9

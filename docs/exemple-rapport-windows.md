@@ -56,7 +56,7 @@
 
 ## 4. Plan d'action priorisé
 
-Un échec passe un cran plus tôt qu'un point à surveiller de même gravité ; dans chaque période, les échecs viennent en premier.
+Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la gravité fixe la période des points à surveiller. Dans chaque période, les échecs viennent en premier.
 
 ### 0-6 mois
 - [ ] WIN-AUTH-03 : Longueur minimale des mots de passe (échec, gravité moyenne)

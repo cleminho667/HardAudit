@@ -80,9 +80,10 @@ moyenne 3, faible 1. Rater un contrôle critique pèse donc dix fois plus que
 rater un contrôle faible.
 
 Le **plan d'action** range les écarts en trois périodes : 0-6 mois, 6-12 mois,
-12+ mois. La gravité fixe la période, et un échec avance d'un cran par rapport
-à un simple point à surveiller : un échec de gravité moyenne est à traiter dans
-les six mois. Dans chaque période, les échecs viennent en premier.
+12+ mois. Tout **échec** va en 0-6 mois, quelle que soit sa gravité, même quand un
+profil l'a abaissée : un réglage franchement mauvais se corrige vite. Pour les
+points à surveiller, c'est la gravité qui fixe la période. Dans chaque période,
+les échecs viennent en premier.
 
 ## Profils
 
@@ -151,7 +152,7 @@ hardaudit/
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
   cli.py       ligne de commande
-tests/         145 tests
+tests/         146 tests
 ```
 
 Trois choix de conception :
