@@ -23,7 +23,8 @@ d'une voiture :
    **comment** le corriger, classés par urgence.
 
 Il ne modifie jamais rien : il regarde et il recommande. C'est la même logique
-que Lynis sous Linux.
+que Lynis sous Linux. Pour passer à l'action, il peut écrire un **script de
+correction** que tu relis puis lances toi-même (voir plus bas).
 
 ## Démarrage rapide
 
@@ -48,6 +49,7 @@ sans ça, certains contrôles ne peuvent pas lire leur valeur et sont marqués
 | Rapport HTML à ouvrir dans le navigateur | `python -m hardaudit -o rapport.html` |
 | Rapport d'audit en Markdown | `python -m hardaudit -o rapport.md` |
 | Enregistrer un audit pour plus tard | `python -m hardaudit -o avant.json` |
+| Préparer un script de correction à relire | `python -m hardaudit --corrections corrections.ps1` (Linux : `corrections.sh`) |
 | Mesurer les progrès après correction | `python -m hardaudit --compare avant.json` |
 | Comprendre un contrôle | `python -m hardaudit --explain WIN-NET-02` |
 | Adapter au type de machine | `python -m hardaudit --profil perso` (ou `serveur`) |
@@ -84,6 +86,36 @@ Le **plan d'action** range les écarts en trois périodes : 0-6 mois, 6-12 mois,
 profil l'a abaissée : un réglage franchement mauvais se corrige vite. Pour les
 points à surveiller, c'est la gravité qui fixe la période. Dans chaque période,
 les échecs viennent en premier.
+
+## Script de correction
+
+`--corrections corrections.ps1` (Windows) ou `--corrections corrections.sh`
+(Linux) écrit, en plus du rapport, un script qui reprend chaque écart dans l'ordre
+du plan d'action, avec le constat, le pourquoi et la commande. **HardAudit ne
+l'exécute jamais** : c'est toi qui le relis et le lances.
+
+- Les mesures sûres et réversibles sont prêtes, mais chacune demande une
+  confirmation (o/N) avant de s'appliquer.
+- Les mesures qui peuvent couper un accès ou faire perdre des données (couper le
+  mot de passe SSH, retirer un administrateur, chiffrer le disque, modifier
+  sudoers…) restent **en commentaire**, avec ce qu'il faut vérifier avant.
+- Le mode simulation affiche tout sans rien changer :
+
+```powershell
+# PowerShell ouvert en administrateur
+powershell -ExecutionPolicy Bypass -File .\corrections.ps1 -Simulation
+powershell -ExecutionPolicy Bypass -File .\corrections.ps1
+```
+
+```bash
+sh corrections.sh --simulation
+sudo sh corrections.sh      # les fichiers modifiés sont sauvegardés en .avant-hardaudit
+```
+
+Ensuite, un nouvel audit mesure la progression. `--explain <REF>` et le guide des
+contrôles indiquent pour chaque contrôle si sa correction est prête ou à faire à la
+main. Exemples : [`docs/exemple-corrections-windows.ps1`](docs/exemple-corrections-windows.ps1)
+et [`docs/exemple-corrections.sh`](docs/exemple-corrections.sh).
 
 ## Profils
 
@@ -151,8 +183,9 @@ hardaudit/
   linux.py     contrôles Linux : lecture de fichiers sous une racine donnée
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
+  remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         146 tests
+tests/         158 tests
 ```
 
 Trois choix de conception :
@@ -213,6 +246,10 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Comptes inactifs : sous Linux, la dernière connexion vient de lastlog ou
   lastlog2 ; sous Windows, de la propriété LastLogon des comptes locaux. Le compte
   qui lance l'audit est exclu, et les comptes de domaine ne sont pas vus.
+
+- Script de correction : les commandes sont vérifiées par les tests (syntaxe,
+  mode simulation sous PowerShell et sh), pas appliquées pour de vrai en CI. Les
+  mesures « à la main » contiennent des `<compte>` ou `<service>` à remplacer.
 
 ## Pistes
 

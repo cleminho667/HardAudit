@@ -20,6 +20,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Root existe sur toutes les machines Linux : c'est le premier compte que les robots essaient de deviner. L'interdire oblige à passer par un compte nominatif puis sudo, ce qui laisse une trace de qui a fait quoi.
 - **Correction** : Dans /etc/ssh/sshd_config : PermitRootLogin no, puis recharger sshd.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 5.2 ; ISO 27001 A.9
 
 #### SSH-02 : Authentification SSH par clé plutôt que par mot de passe
@@ -27,6 +28,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un mot de passe peut être deviné par essais successifs, une clé SSH non. Couper l'authentification par mot de passe rend ces attaques par force brute inutiles.
 - **Correction** : Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 5.2
 - **Selon le profil** : serveur : gravité élevée (un serveur SSH joignable reçoit des milliers d'essais de mots de passe par jour)
 
@@ -35,6 +37,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Limiter les tentatives par connexion ralentit le devinage de mots de passe et rend les essais plus visibles dans les journaux.
 - **Correction** : Dans /etc/ssh/sshd_config : MaxAuthTries 4.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 5.2
 - **Selon le profil** : serveur : gravité moyenne (un serveur SSH joignable reçoit des milliers d'essais de mots de passe par jour)
 
@@ -45,6 +48,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un mot de passe qui n'expire jamais reste valable des années après une fuite. Une durée de vie maximale limite le temps pendant lequel un mot de passe volé est utilisable.
 - **Correction** : Dans /etc/login.defs : PASS_MAX_DAYS 365 (ou moins selon la politique).
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.9.4
 - **Selon le profil** : perso : hors profil (les recommandations actuelles (NIST SP 800-63B, ANSSI) déconseillent l'expiration forcée des mots de passe sans signe de compromission)
 
@@ -53,6 +57,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Critique (poids 10, horizon 0-6 mois)
 - **Pourquoi** : L'UID 0 donne tous les droits, quel que soit le nom du compte. Un deuxième compte UID 0 est un administrateur caché : c'est un signe classique de compromission.
 - **Correction** : Supprimer ou renuméroter tout compte UID 0 autre que root, et chercher d'où il vient.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 6.2
 
 #### AUTH-03 : Aucun compte sans mot de passe
@@ -60,6 +65,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Critique (poids 10, horizon 0-6 mois)
 - **Pourquoi** : Un compte dont le champ mot de passe est vide permet de se connecter sans rien taper.
 - **Correction** : Verrouiller le compte (passwd -l <compte>) ou lui définir un mot de passe.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 6.2
 
 #### AUTH-04 : Pas de sudo sans mot de passe
@@ -67,6 +73,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Avec NOPASSWD, quiconque prend la main sur la session de l'utilisateur devient administrateur sans obstacle. Redemander le mot de passe garde une barrière entre le compte et les droits root.
 - **Correction** : Retirer NOPASSWD des règles sudoers qui n'en ont pas un besoin justifié.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : Principe du moindre privilège (LAA module 1)
 
 #### AUTH-05 : Masque de création de fichiers restrictif
@@ -74,6 +81,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le umask fixe les droits par défaut des nouveaux fichiers. Avec 022, tout ce qu'un utilisateur crée est lisible par les autres comptes de la machine.
 - **Correction** : Dans /etc/login.defs : UMASK 027.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 5.4
 
 #### AUTH-06 : Aucun compte utilisateur inactif
@@ -81,6 +89,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
 - **Correction** : Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 5.4.1 ; ISO 27001 A.9.2.6
 - **Selon le profil** : perso : gravité faible (peu de comptes sur un PC personnel, et pas de départs de salariés à suivre) ; serveur : gravité élevée (un compte oublié sur un serveur donne accès aux services et aux données de tous)
 
@@ -91,6 +100,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : La plupart des intrusions exploitent des failles déjà corrigées par l'éditeur. Installer les correctifs automatiquement réduit la fenêtre pendant laquelle la machine est vulnérable.
 - **Correction** : Debian/Ubuntu : installer unattended-upgrades. RHEL/Fedora : dnf-automatic.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.6
 
 ### Fichiers sensibles
@@ -100,6 +110,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Critique (poids 10, horizon 0-6 mois)
 - **Pourquoi** : /etc/shadow contient les empreintes des mots de passe. S'il est lisible par tous, n'importe quel compte peut les copier et tenter de les casser hors ligne.
 - **Correction** : chmod 640 /etc/shadow, propriétaire root:shadow.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 6.1
 
 #### FILE-02 : Aucun fichier de /etc modifiable par tous
@@ -107,6 +118,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : /etc contient la configuration du système. Un fichier modifiable par tous permet à un simple utilisateur de changer le comportement de la machine.
 - **Correction** : Retirer le droit d'écriture « autres » : chmod o-w <fichier>.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 6.1
 
 #### FILE-03 : /tmp isolé avec nosuid et nodev
@@ -114,6 +126,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : /tmp est le dossier où tout le monde peut écrire. Les options nosuid et nodev empêchent d'y déposer un programme qui s'exécuterait avec des droits élevés.
 - **Correction** : Monter /tmp sur une partition ou un tmpfs avec les options nosuid,nodev.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 1.1
 
 ### Journalisation
@@ -123,6 +136,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Sans journal d'audit, impossible de reconstituer après coup qui a modifié quoi. C'est la base de la détection et de l'analyse d'incident.
 - **Correction** : Installer et activer auditd.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.4
 - **Selon le profil** : perso : hors profil (un journal d'audit sert à une équipe qui le surveille ; sur un PC personnel personne ne le lit) ; serveur : gravité moyenne (sur un serveur, les journaux sont la base de l'analyse d'incident)
 
@@ -133,6 +147,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : L'ASLR place les programmes à des adresses mémoire aléatoires, ce qui fait échouer une grande partie des exploitations de bugs mémoire.
 - **Correction** : sysctl -w kernel.randomize_va_space=2 et le fixer dans /etc/sysctl.d/.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 1.5
 
 #### KERN-02 : Journal du noyau réservé aux administrateurs
@@ -140,6 +155,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le journal du noyau (dmesg) révèle des adresses mémoire et des détails matériels utiles pour préparer une attaque.
 - **Correction** : sysctl -w kernel.dmesg_restrict=1.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 1.5
 
 #### KERN-03 : Pas de core dump pour les programmes privilégiés
@@ -147,6 +163,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un core dump est une copie de la mémoire d'un programme planté. Celui d'un programme privilégié peut contenir des mots de passe ou des clés.
 - **Correction** : sysctl -w fs.suid_dumpable=0.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 1.5
 
 ### Réseau
@@ -156,6 +173,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un poste qui route les paquets peut servir de passerelle entre deux réseaux censés être séparés. Normal sur un routeur, un hôte Docker ou un VPN, pas ailleurs.
 - **Correction** : sysctl -w net.ipv4.ip_forward=0 (sauf besoin justifié).
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 3.1
 
 #### NET-02 : Pare-feu local actif
@@ -163,6 +181,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Le pare-feu local bloque les connexions entrantes non prévues. Sans lui, chaque service qui écoute est directement joignable depuis le réseau.
 - **Correction** : Activer ufw (ufw enable) ou firewalld, avec une politique d'entrée restrictive.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.13.1
 
 #### NET-03 : Redirections ICMP refusées
@@ -170,6 +189,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Une redirection ICMP dit à la machine « passe plutôt par ce routeur ». Un attaquant sur le réseau local peut s'en servir pour détourner le trafic vers lui.
 - **Correction** : sysctl -w net.ipv4.conf.all.accept_redirects=0.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 3.2
 
 #### NET-04 : Protection SYN cookies active
@@ -177,6 +197,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Les SYN cookies permettent de continuer à accepter des connexions pendant une inondation de demandes de connexion (SYN flood), une attaque par déni de service classique.
 - **Correction** : sysctl -w net.ipv4.tcp_syncookies=1.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 3.2
 
 #### NET-05 : Aucun service à risque en écoute sur le réseau
@@ -184,6 +205,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Les protocoles en clair (Telnet, FTP) laissent passer les mots de passe lisibles, et certaines bases (Redis, Memcached) répondent à n'importe qui sans authentification.
 - **Correction** : Le constat nomme le programme derrière chaque port inhabituel. Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 2.2 ; ISO 27001 A.13.1
 
 #### NET-06 : Aucun partage réseau ouvert à tous
@@ -191,6 +213,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Un partage Samba accessible en invité ou un export NFS ouvert à « * » laisse n'importe quelle machine du réseau lire, voire modifier, les fichiers partagés. Avec no_root_squash, le root d'un poste client devient root sur le partage.
 - **Correction** : Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, en lecture seule si possible, sans no_root_squash.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 2.2 ; ISO 27001 A.13.1
 
 ## Windows (27 contrôles)
@@ -202,6 +225,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le Bureau à distance (RDP) permet de piloter le PC par le réseau : c'est une cible très prisée. NLA oblige à s'authentifier avant même que l'écran de connexion s'affiche, ce qui bloque une partie des attaques.
 - **Correction** : Désactiver le Bureau à distance s'il est inutile, sinon exiger l'authentification au niveau du réseau.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Windows 18.9
 - **Selon le profil** : serveur : gravité élevée (sur un serveur, le Bureau à distance est la porte d'administration, donc la première visée)
 
@@ -212,6 +236,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Critique (poids 10, horizon 0-6 mois)
 - **Pourquoi** : La protection en temps réel analyse chaque fichier au moment où il est ouvert ou téléchargé. Sans elle, l'antivirus ne voit un fichier malveillant qu'au prochain scan manuel, donc trop tard.
 - **Correction** : Réactiver la protection en temps réel dans Sécurité Windows (ou vérifier l'antivirus tiers).
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.2
 
 #### WIN-AV-02 : Aucune exclusion antivirus sur un dossier
@@ -219,6 +244,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un dossier exclu n'est jamais analysé : c'est un angle mort. Les logiciels malveillants cherchent justement à s'y installer ou à en créer un.
 - **Correction** : Passer en revue chaque exclusion et supprimer celles qui ne sont pas justifiées.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : Baseline Microsoft
 
 #### WIN-AV-03 : Signatures antivirus récentes
@@ -226,6 +252,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : L'antivirus reconnaît les menaces grâce à une base de signatures mise à jour plusieurs fois par jour. Une base vieille d'une semaine ne connaît pas les menaces sorties depuis.
 - **Correction** : Lancer Windows Update ou Update-MpSignature, et vérifier que les mises à jour ne sont pas bloquées.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.2
 
 #### WIN-AV-04 : Protection contre les falsifications active
@@ -233,6 +260,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Cette protection empêche un programme, même lancé en administrateur, de couper l'antivirus ou de modifier ses réglages en douce.
 - **Correction** : Sécurité Windows > Protection contre les virus et menaces > Gérer les paramètres > Protection contre les falsifications.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : Baseline Microsoft
 
 #### WIN-AV-05 : Filtre SmartScreen actif
@@ -240,6 +268,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : SmartScreen vérifie la réputation des programmes téléchargés et prévient avant de lancer un exécutable inconnu ou signalé.
 - **Correction** : Sécurité Windows > Contrôle des applications et du navigateur > Protection fondée sur la réputation.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : Baseline Microsoft
 - **Selon le profil** : serveur : gravité faible (on ne navigue pas et on ne télécharge pas de programmes depuis un serveur)
 
@@ -250,6 +279,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : L'UAC est la fenêtre « Voulez-vous autoriser cette application à apporter des modifications ? ». Sans elle, tout programme lancé par un administrateur obtient les pleins pouvoirs sans rien demander.
 - **Correction** : Remettre EnableLUA à 1 (Paramètres de contrôle de compte d'utilisateur).
+- **Script de correction** : appliquée après confirmation
 - **Référence** : Baseline Microsoft
 
 #### WIN-AUTH-02 : Compte Invité désactivé
@@ -257,6 +287,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le compte Invité permet d'ouvrir une session sans mot de passe. Désactivé par défaut, il ne doit pas être réactivé.
 - **Correction** : Disable-LocalUser sur le compte invité.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Windows 2.3.1
 
 #### WIN-AUTH-03 : Longueur minimale des mots de passe
@@ -264,6 +295,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Si Windows accepte un mot de passe vide ou de 4 caractères, quelqu'un finira par en choisir un. Imposer une longueur minimale est la règle la plus efficace contre le devinage.
 - **Correction** : net accounts /minpwlen:12
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Windows 1.1 ; ISO 27001 A.9.4
 - **Selon le profil** : perso : gravité faible (avec un compte Microsoft ou Windows Hello, la stratégie locale de longueur de mot de passe ne s'applique pas à la connexion)
 
@@ -272,6 +304,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Sans verrouillage, on peut essayer des milliers de mots de passe à la suite sur un compte. Un blocage temporaire après quelques échecs rend ce devinage impraticable.
 - **Correction** : net accounts /lockoutthreshold:10
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Windows 1.2
 
 #### WIN-AUTH-05 : Peu de comptes administrateurs
@@ -279,6 +312,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Chaque compte administrateur est une porte vers le contrôle total du PC. Moins il y en a, moins il y a de mots de passe critiques à protéger : c'est le principe du moindre privilège.
 - **Correction** : Retirer du groupe Administrateurs les comptes qui n'en ont pas besoin au quotidien.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : Principe du moindre privilège (LAA module 1)
 
 #### WIN-AUTH-06 : Verrouillage automatique de la session
@@ -286,6 +320,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un PC laissé ouvert et sans surveillance donne accès à tout ce que la session peut faire. Le verrouillage automatique limite cette fenêtre à quelques minutes.
 - **Correction** : Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Windows 2.3.7
 - **Selon le profil** : perso : hors profil (réglage de stratégie de groupe pensé pour un parc géré ; sur un PC personnel le verrouillage se règle dans Paramètres > Comptes > Options de connexion, que ce contrôle ne lit pas)
 
@@ -294,6 +329,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Un compte qui ne sert plus (ancien utilisateur, compte de test, Administrateur intégré réactivé) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
 - **Correction** : Désactiver les comptes inutilisés (Disable-LocalUser -Name <compte>) ou les supprimer.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Windows 1.1 ; ISO 27001 A.9.2.6
 - **Selon le profil** : perso : gravité faible (peu de comptes sur un PC personnel, et pas de départs de salariés à suivre) ; serveur : gravité élevée (un compte oublié sur un serveur donne accès aux services et aux données de tous)
 
@@ -304,6 +340,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Microsoft publie des correctifs de sécurité chaque mois. Un PC qui n'en a pas reçu depuis trois mois est vulnérable à des failles publiques et documentées.
 - **Correction** : Paramètres > Windows Update > Rechercher des mises à jour.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.6
 
 #### WIN-PATCH-02 : Service Windows Update non désactivé
@@ -311,6 +348,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Si le service Windows Update est désactivé, le PC ne recevra plus aucun correctif, même en cliquant sur « Rechercher des mises à jour ».
 - **Correction** : Set-Service wuauserv -StartupType Manual
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.6
 
 ### Données au repos
@@ -320,6 +358,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Sans chiffrement, il suffit de démonter le disque ou de démarrer sur une clé USB pour lire tous les fichiers, mot de passe Windows ou pas. BitLocker rend le disque illisible hors du PC.
 - **Correction** : Activer BitLocker (ou le chiffrement de l'appareil) sur le lecteur système.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : ISO 27001 A.10 ; donnée au repos (LAA module 2)
 
 ### Journalisation
@@ -329,6 +368,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Cette option enregistre dans le journal Windows le contenu des scripts PowerShell exécutés. Après un incident, c'est souvent la seule trace de ce qui a réellement été lancé.
 - **Correction** : Stratégie : Composants Windows > Windows PowerShell > Activer la journalisation de blocs de scripts.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.4
 - **Selon le profil** : perso : hors profil (ces journaux servent à une équipe qui les surveille ; sur un PC personnel personne ne les lit) ; serveur : gravité moyenne (sur un serveur, les journaux sont la base de l'analyse d'incident)
 
@@ -339,6 +379,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le Secure Boot vérifie que ce qui démarre avant Windows est signé et n'a pas été modifié. Il bloque les logiciels malveillants qui s'installent sous le système pour être invisibles.
 - **Correction** : Activer le Secure Boot dans le BIOS/UEFI de la carte mère.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : Baseline Microsoft
 
 #### WIN-SYS-02 : Protection du processus d'authentification (LSA)
@@ -346,6 +387,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Le processus LSASS garde en mémoire les secrets de connexion des sessions ouvertes. La protection LSA interdit aux autres programmes de lire sa mémoire.
 - **Correction** : Sécurité Windows > Sécurité de l'appareil > Isolation du noyau > Protection de l'autorité de sécurité locale.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : Baseline Microsoft
 
 #### WIN-SYS-03 : PowerShell 2.0 désinstallé
@@ -353,6 +395,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : PowerShell 2.0 est une ancienne version sans les protections modernes (journalisation, analyse antivirus des scripts). Tant qu'elle est installée, un script peut la demander pour passer sous les radars.
 - **Correction** : Disable-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Windows 18.9
 
 #### WIN-SYS-04 : Exécution automatique des supports amovibles désactivée
@@ -360,6 +403,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Faible (poids 1, horizon 12+ mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Avec l'exécution automatique, brancher une clé USB peut suffire à lancer un programme. La désactiver oblige à ouvrir le contenu volontairement.
 - **Correction** : Stratégie « Désactiver l'exécution automatique » sur tous les lecteurs (NoDriveTypeAutoRun = 255).
+- **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Windows 18.9
 - **Selon le profil** : perso : hors profil (réglage de stratégie de groupe pensé pour un parc géré ; depuis Windows 7, l'exécution automatique ne lance plus de programme depuis une clé USB) ; serveur : hors profil (on ne branche pas de clé USB sur un serveur au quotidien)
 
@@ -370,6 +414,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Le pare-feu bloque les connexions entrantes non sollicitées. Windows a trois profils (domaine, privé, public) : un seul désactivé suffit à exposer le PC sur le type de réseau correspondant, par exemple un Wi-Fi public.
 - **Correction** : Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
+- **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.13.1 ; baseline Microsoft
 
 #### WIN-NET-02 : SMBv1 désactivé
@@ -377,6 +422,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : SMBv1 est la vieille version du partage de fichiers Windows. Elle contient des failles graves, dont celle utilisée par le rançongiciel WannaCry en 2017 pour se propager seul de PC en PC.
 - **Correction** : Set-SmbServerConfiguration -EnableSMB1Protocol $false
+- **Script de correction** : appliquée après confirmation
 - **Référence** : Protocole obsolète (cours RIA)
 
 #### WIN-NET-04 : Résolution de noms LLMNR désactivée
@@ -384,6 +430,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
 - **Pourquoi** : Quand le DNS ne connaît pas un nom, Windows demande à tout le réseau local « qui est ce nom ? » via LLMNR. N'importe quelle machine peut répondre « c'est moi » et recevoir ainsi des tentatives de connexion qui ne lui étaient pas destinées.
 - **Correction** : Stratégie : Configuration ordinateur > Modèles d'administration > Réseau > Client DNS > Désactiver la résolution de noms multidiffusion.
+- **Script de correction** : appliquée après confirmation
 - **Référence** : Protocole à risque (cours RIA)
 - **Selon le profil** : perso : gravité faible (LLMNR sert surtout à un attaquant présent sur un réseau d'entreprise ; le risque demeure sur un Wi-Fi public, d'où une gravité faible plutôt que nulle)
 
@@ -392,6 +439,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Un pare-feu actif mais réglé sur « tout autoriser en entrée » ne filtre rien. Le bon réglage refuse tout ce qui n'a pas de règle explicite.
 - **Correction** : Set-NetFirewallProfile -Profile Domain,Private,Public -DefaultInboundAction Block
+- **Script de correction** : appliquée après confirmation
 - **Référence** : Baseline Microsoft
 
 #### WIN-NET-06 : Aucun service à risque en écoute sur le réseau
@@ -399,6 +447,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Chaque service qui écoute sur le réseau est une porte que d'autres machines peuvent frapper. Un serveur Telnet, FTP, une base de données ou un accès VNC ouvert au réseau sur un poste de travail est rarement voulu : c'est souvent un logiciel installé pour un essai puis oublié.
 - **Correction** : Le constat nomme le programme derrière chaque port inhabituel. S'il est inutile, le désinstaller ou arrêter son service ; s'il sert uniquement sur ce PC, le faire écouter sur 127.0.0.1.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Windows 5 ; ISO 27001 A.13.1
 
 #### WIN-NET-07 : Aucun dossier partagé ouvert à tous
@@ -406,4 +455,5 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Gravité** : Élevée (poids 6, horizon 0-6 mois)
 - **Pourquoi** : Un dossier partagé avec « Tout le monde » en modification permet à n'importe quel utilisateur du réseau d'y déposer, modifier ou chiffrer des fichiers : c'est ainsi que les rançongiciels s'étendent d'un poste à tout un service.
 - **Correction** : Retirer « Tout le monde », « Anonyme » et « Invités » des autorisations du partage (Revoke-SmbShareAccess) et n'accorder l'accès qu'aux comptes ou groupes qui en ont besoin.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Windows 2.3.10 ; ISO 27001 A.9.4

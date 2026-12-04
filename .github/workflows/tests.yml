@@ -22,3 +22,12 @@ jobs:
       # Exécution réelle sur la machine de CI ; le score n'est pas bloquant.
       - run: python -m hardaudit --verbose --min-score 0
       - run: python -m hardaudit --profil perso --min-score 0 -o audit.sarif
+      # Script de correction généré sur la vraie machine de CI, lancé en simulation seulement.
+      - run: python -m hardaudit --min-score 0 --corrections corrections.ps1 -o audit.json
+        if: runner.os == 'Windows'
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File corrections.ps1 -Simulation
+        if: runner.os == 'Windows'
+      - run: python -m hardaudit --min-score 0 --corrections corrections.sh -o audit.json
+        if: runner.os != 'Windows'
+      - run: sh corrections.sh --simulation
+        if: runner.os != 'Windows'

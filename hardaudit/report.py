@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import json
 
-from . import __version__, profiles
+from . import __version__, profiles, remediation
 from .core import (FAIL, HORIZONS, NA, PASS, SEVERITY, SEVERITY_ORDER, SKIP, WARN, Comparison, Report,
                    Spec, horizon_for)
 
@@ -69,7 +69,8 @@ def to_text(report: Report, verbose: bool = False) -> str:
                 lines.append(f"  {h}")
                 lines += [f"    - {_plan_entry(r)}" for r in items]
     if report.findings and not verbose:
-        lines.append("Astuce : --verbose explique chaque écart, --explain <REF> détaille un contrôle.")
+        lines.append("Astuce : --verbose explique chaque écart, --explain <REF> détaille un contrôle, "
+                     "--corrections corrections.ps1 (ou .sh) prépare un script de correction à relire.")
     return "\n".join(lines)
 
 
@@ -106,6 +107,7 @@ def explain(spec: Spec) -> str:
         f"Catégorie : {spec.category}   Gravité : {SEV_LABEL[spec.severity]}   Horizon : {_horizons(spec)}",
         "", "Pourquoi c'est important :", f"  {spec.why}",
         "", "Comment corriger :", f"  {spec.fix}",
+        f"  Script de correction (--corrections) : {remediation.describe(spec.id)}",
         "", f"Référence : {spec.reference or 'aucune'}",
     ]
     adjusted = _profile_lines(spec)
@@ -172,6 +174,7 @@ def to_markdown(report: Report) -> str:
         verdict = "Aucun échec ni écart critique ou élevé n'a été relevé. "
     out += ["## 5. Conclusion", "",
             verdict
+            + "L'option --corrections produit un script qui reprend ces mesures, à relire puis à lancer soi-même. "
             + "Un nouvel audit après correction (option --compare) permet de mesurer la progression.", "",
             "## 6. Annexes", "", "### Contrôles non vérifiables", ""]
     out += [f"- {r.id} : {r.evidence}" for r in report.by_status(SKIP)] or ["- Aucun."]
@@ -207,6 +210,7 @@ def catalog_markdown(sections: dict[str, list[Spec]]) -> str:
                     f"- **Gravité** : {SEV_LABEL[s.severity]} (poids {SEVERITY[s.severity][0]}, horizon {_horizons(s)})",
                     f"- **Pourquoi** : {s.why}",
                     f"- **Correction** : {s.fix}",
+                    f"- **Script de correction** : {remediation.describe(s.id)}",
                     f"- **Référence** : {s.reference}"]
             adjusted = _profile_lines(s)
             if adjusted:
