@@ -1,0 +1,233 @@
+"""Rendu des résultats : terminal, Markdown, JSON, HTML, et documentation du catalogue."""
+
+from __future__ import annotations
+
+import html
+import json
+
+from .core import FAIL, PASS, SEVERITY, SEVERITY_ORDER, SKIP, WARN, Comparison, Report, Spec
+
+HORIZONS = ("0-6 mois", "6-12 mois", "12+ mois")
+MARK = {PASS: "[ OK ]", FAIL: "[FAIL]", WARN: "[WARN]", SKIP: "[ -- ]"}
+SEV_LABEL = {"critique": "Critique", "elevee": "Élevée", "moyenne": "Moyenne", "faible": "Faible"}
+STATUS_LABEL = {PASS: "Conforme", FAIL: "Échec", WARN: "À surveiller", SKIP: "Non vérifiable"}
+
+
+def grade(score: int) -> str:
+    """Appréciation en une lettre, pour lire le score d'un coup d'œil."""
+    return "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D" if score >= 40 else "E"
+
+
+def _summary(report: Report) -> str:
+    c = report.counts
+    return f"{c[PASS]} conformes, {c[FAIL]} échecs, {c[WARN]} à surveiller, {c[SKIP]} non vérifiables"
+
+
+# ------------------------------------------------------------------ JSON
+
+def to_json(report: Report) -> str:
+    return json.dumps(report.to_dict(), ensure_ascii=False, indent=2)
+
+
+# ------------------------------------------------------------------ Terminal
+
+def to_text(report: Report, verbose: bool = False) -> str:
+    lines = [f"Audit de durcissement : {report.hostname} ({report.system})",
+             f"Score : {report.score}/100 (niveau {grade(report.score)})", ""]
+    category = None
+    for r in sorted(report.results, key=lambda r: r.category):
+        if r.category != category:
+            category = r.category
+            lines.append(f"== {category} ==")
+        lines.append(f"{MARK[r.status]} {r.id}  {r.title}")
+        if r.status != PASS and r.evidence:
+            lines.append(f"         constat  : {r.evidence}")
+        if r.status in (FAIL, WARN):
+            if verbose:
+                lines.append(f"         pourquoi : {r.spec.why}")
+            lines.append(f"         mesure   : {r.spec.fix}")
+    lines += ["", _summary(report)]
+    if report.findings and not verbose:
+        lines.append("Astuce : --verbose explique chaque écart, --explain <REF> détaille un contrôle.")
+    return "\n".join(lines)
+
+
+def comparison_text(cmp: Comparison) -> str:
+    sign = "+" if cmp.delta > 0 else ""
+    lines = ["", f"Évolution depuis l'audit précédent : {cmp.old_score} -> {cmp.new_score} ({sign}{cmp.delta})"]
+    for title, items in (("Corrigés", cmp.fixed), ("Régressions", cmp.regressed),
+                         ("Toujours ouverts", cmp.still_open), ("Nouveaux contrôles", cmp.new_checks)):
+        if items:
+            lines.append(f"{title} ({len(items)}) :")
+            lines += [f"  - {item}" for item in items]
+    return "\n".join(lines)
+
+
+def explain(spec: Spec) -> str:
+    return "\n".join([
+        f"{spec.id} : {spec.title}",
+        f"Catégorie : {spec.category}   Gravité : {SEV_LABEL[spec.severity]}   Horizon : {spec.horizon}",
+        "", "Pourquoi c'est important :", f"  {spec.why}",
+        "", "Comment corriger :", f"  {spec.fix}",
+        "", f"Référence : {spec.reference or 'aucune'}",
+    ])
+
+
+def catalog_text(specs: list[Spec]) -> str:
+    return "\n".join(f"{s.id:<13} {SEV_LABEL[s.severity]:<9} {s.title}" for s in specs)
+
+
+# ------------------------------------------------------------------ Markdown
+
+def to_markdown(report: Report) -> str:
+    """Rapport suivant la structure d'un rapport d'audit :
+    introduction, risques, mesures, plan priorisé, conclusion, annexes."""
+    c = report.counts
+    findings = report.findings
+    out = [f"# Rapport d'audit de durcissement : {report.hostname}", "",
+           "## 1. Introduction", "",
+           f"- Système audité : {report.system}",
+           f"- Date : {report.date}",
+           "- Méthode : contrôles automatiques en lecture seule (hardaudit), aucune modification du système.",
+           f"- Résultat : **{report.score}/100 (niveau {grade(report.score)})**, soit {c[PASS]} contrôles conformes, "
+           f"{c[FAIL]} échecs, {c[WARN]} points à surveiller, {c[SKIP]} contrôles non vérifiables.", "",
+           "## 2. Risques identifiés", ""]
+    if findings:
+        for r in findings:
+            out += [f"### {r.id} : {r.title}", "",
+                    f"- Gravité : {SEV_LABEL[r.severity]} ({STATUS_LABEL[r.status].lower()})",
+                    f"- Constat : {r.evidence}",
+                    f"- Risque : {r.spec.why}", ""]
+    else:
+        out += ["Aucun écart relevé sur les contrôles exécutés.", ""]
+    out += ["## 3. Mesures recommandées", ""]
+    if findings:
+        out += ["| Réf. | Mesure | Référence |", "| --- | --- | --- |"]
+        out += [f"| {r.id} | {r.spec.fix} | {r.spec.reference} |" for r in findings]
+    else:
+        out.append("Aucune mesure nécessaire.")
+    out += ["", "## 4. Plan d'action priorisé", ""]
+    for h in HORIZONS:
+        out.append(f"### {h}")
+        out += [f"- [ ] {r.id} : {r.title}" for r in findings if r.horizon == h] or ["- Rien à planifier."]
+        out.append("")
+    urgent = any(r.severity in ("critique", "elevee") for r in findings)
+    out += ["## 5. Conclusion", "",
+            ("Les écarts de gravité critique ou élevée sont à traiter en priorité. " if urgent
+             else "Aucun écart critique ou élevé n'a été relevé. ")
+            + "Un nouvel audit après correction (option --compare) permet de mesurer la progression.", "",
+            "## 6. Annexes", "", "### Contrôles non vérifiables", ""]
+    out += [f"- {r.id} : {r.evidence}" for r in report.by_status(SKIP)] or ["- Aucun."]
+    out += ["", "### Contrôles conformes", ""]
+    out += [f"- {r.id} : {r.title}" for r in report.by_status(PASS)] or ["- Aucun."]
+    return "\n".join(out) + "\n"
+
+
+def catalog_markdown(sections: dict[str, list[Spec]]) -> str:
+    """Documentation de tous les contrôles, générée depuis le code."""
+    out = ["# Guide des contrôles", "",
+           "Ce guide est généré depuis le code (`python -m hardaudit --doc`) : il est donc toujours à jour.",
+           "Pour chaque contrôle : ce qui est vérifié, pourquoi ça compte, et comment corriger.", ""]
+    for system, specs in sections.items():
+        out += [f"## {system} ({len(specs)} contrôles)", ""]
+        category = None
+        for s in sorted(specs, key=lambda s: (s.category, s.id)):
+            if s.category != category:
+                category = s.category
+                out += [f"### {category}", ""]
+            out += [f"#### {s.id} : {s.title}", "",
+                    f"- **Gravité** : {SEV_LABEL[s.severity]} (poids {SEVERITY[s.severity][0]}, horizon {s.horizon})",
+                    f"- **Pourquoi** : {s.why}",
+                    f"- **Correction** : {s.fix}",
+                    f"- **Référence** : {s.reference}", ""]
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------ HTML
+
+_CSS = """
+:root{--bg:#f4f5f8;--card:#fff;--ink:#181b2a;--muted:#5d6279;--line:#dcdfea;--accent:#2f4bd8;
+--ok:#1b8a4c;--ok-bg:#e4f4ea;--fail:#c22b3a;--fail-bg:#fbe7e9;--warn:#a86400;--warn-bg:#fdf1dc;--skip:#6b7089;--skip-bg:#eceef4}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10121c;--card:#191c2b;--ink:#eceef8;--muted:#9aa0bc;
+--line:#2b2f45;--accent:#8f9bff;--ok:#4fd08a;--ok-bg:#12301f;--fail:#ff7381;--fail-bg:#3a161b;--warn:#ffb95a;--warn-bg:#3a2a10;--skip:#9aa0bc;--skip-bg:#222638}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 16px 60px;display:flex;flex-direction:column;gap:22px}
+h1{font-size:26px;line-height:1.2;margin:0}h2{font-size:19px;margin:10px 0 0}p{margin:0}
+.meta{color:var(--muted);font-size:14px}
+.top{display:flex;gap:20px;flex-wrap:wrap;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.gauge{flex:none;width:132px;height:132px;border-radius:50%;display:grid;place-items:center;
+background:conic-gradient(var(--g) calc(var(--p)*1%),var(--line) 0)}
+.gauge>div{width:104px;height:104px;border-radius:50%;background:var(--card);display:grid;place-items:center;text-align:center}
+.gauge b{font-size:34px;line-height:1;font-variant-numeric:tabular-nums}.gauge small{color:var(--muted);font-size:12px;display:block}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:1 1 240px}
+.tile{border-radius:10px;padding:10px 12px;font-size:14px}.tile b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.t-ok{background:var(--ok-bg);color:var(--ok)}.t-fail{background:var(--fail-bg);color:var(--fail)}
+.t-warn{background:var(--warn-bg);color:var(--warn)}.t-skip{background:var(--skip-bg);color:var(--skip)}
+.item{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.item h3{margin:0;font-size:16px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pill{font-size:12px;font-weight:600;border-radius:99px;padding:2px 9px;background:var(--b);color:var(--c)}
+.ref{font:12px ui-monospace,Consolas,monospace;color:var(--muted)}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14.5px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.col{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}.col h3{margin:0 0 8px;font-size:15px}
+ul{margin:0;padding-left:18px;font-size:14.5px}li+li{margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+td,th{text-align:left;padding:8px 12px;border-top:1px solid var(--line);vertical-align:top}th{border-top:0;color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}footer{color:var(--muted);font-size:13px}
+@media print{body{background:#fff}.item,.col,.top{break-inside:avoid}}
+"""
+_TONE = {PASS: "ok", FAIL: "fail", WARN: "warn", SKIP: "skip"}
+
+
+def to_html(report: Report, cmp: Comparison | None = None) -> str:
+    e = html.escape
+    c = report.counts
+    score = report.score
+    gauge = "var(--ok)" if score >= 75 else "var(--warn)" if score >= 50 else "var(--fail)"
+    parts = [f"<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\">"
+             f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+             f"<title>Audit de durcissement : {e(report.hostname)}</title><style>{_CSS}</style></head><body><main>",
+             f"<header><h1>Audit de durcissement : {e(report.hostname)}</h1>"
+             f"<p class=\"meta\">{e(report.system)} · {e(report.date)} · contrôles en lecture seule</p></header>",
+             f"<section class=\"top\"><div class=\"gauge\" style=\"--p:{score};--g:{gauge}\"><div><span><b>{score}</b>"
+             f"<small>sur 100 · niveau {grade(score)}</small></span></div></div><div class=\"tiles\">"]
+    for status, label in ((PASS, "conformes"), (FAIL, "échecs"), (WARN, "à surveiller"), (SKIP, "non vérifiables")):
+        parts.append(f"<div class=\"tile t-{_TONE[status]}\"><b>{c[status]}</b>{label}</div>")
+    parts.append("</div></section>")
+
+    if cmp is not None:
+        sign = "+" if cmp.delta > 0 else ""
+        parts.append(f"<section><h2>Évolution depuis l'audit précédent</h2><p>Score : {cmp.old_score} → {cmp.new_score} "
+                     f"(<b>{sign}{cmp.delta}</b>). {len(cmp.fixed)} corrigé(s), {len(cmp.regressed)} régression(s), "
+                     f"{len(cmp.still_open)} toujours ouvert(s).</p></section>")
+
+    parts.append("<section><h2>Risques identifiés</h2></section>")
+    if not report.findings:
+        parts.append("<p>Aucun écart relevé sur les contrôles exécutés.</p>")
+    for r in report.findings:
+        tone = _TONE[r.status]
+        parts.append(
+            f"<article class=\"item\" style=\"--c:var(--{tone})\"><div class=\"row\"><span class=\"ref\">{e(r.id)}</span>"
+            f"<span class=\"pill\" style=\"--c:var(--{tone});--b:var(--{tone}-bg)\">{STATUS_LABEL[r.status]}</span>"
+            f"<span class=\"pill\" style=\"--c:var(--muted);--b:var(--skip-bg)\">Gravité {SEV_LABEL[r.severity].lower()}</span></div>"
+            f"<h3>{e(r.title)}</h3><dl><dt>Constat</dt><dd>{e(r.evidence)}</dd><dt>Risque</dt><dd>{e(r.spec.why)}</dd>"
+            f"<dt>Mesure</dt><dd>{e(r.spec.fix)}</dd><dt>Référence</dt><dd>{e(r.spec.reference)}</dd></dl></article>")
+
+    parts.append("<section><h2>Plan d'action priorisé</h2></section><div class=\"plan\">")
+    for h in HORIZONS:
+        items = [r for r in report.findings if r.horizon == h]
+        lis = "".join(f"<li>{e(r.id)} : {e(r.title)}</li>" for r in items) or "<li>Rien à planifier.</li>"
+        parts.append(f"<div class=\"col\"><h3>{h}</h3><ul>{lis}</ul></div>")
+    parts.append("</div>")
+
+    parts.append("<section><h2>Tous les contrôles</h2></section><div class=\"scroll\"><table>"
+                 "<tr><th>Réf.</th><th>Contrôle</th><th>Gravité</th><th>Résultat</th><th>Constat</th></tr>")
+    order = {s: i for i, s in enumerate(SEVERITY_ORDER)}
+    for r in sorted(report.results, key=lambda r: (r.category, order[r.severity], r.id)):
+        tone = _TONE[r.status]
+        parts.append(f"<tr><td class=\"ref\">{e(r.id)}</td><td>{e(r.title)}</td><td>{SEV_LABEL[r.severity]}</td>"
+                     f"<td><span class=\"pill\" style=\"--c:var(--{tone});--b:var(--{tone}-bg)\">{STATUS_LABEL[r.status]}</span></td>"
+                     f"<td>{e(r.evidence)}</td></tr>")
+    parts.append("</table></div><footer>Généré par hardaudit. Le score pondère chaque contrôle par sa gravité ; "
+                 "les contrôles non vérifiables n'entrent pas dans le calcul.</footer></main></body></html>")
+    return "".join(parts)

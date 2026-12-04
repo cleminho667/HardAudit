@@ -1,0 +1,332 @@
+"""Contrôles de durcissement Windows.
+
+Chaque contrôle pose une question à Windows via PowerShell (lecture seule) et
+interprète la réponse. Si la question ne peut pas être posée (droits
+insuffisants, commande absente sur cette édition), le contrôle est ignoré
+plutôt que compté comme un échec.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from functools import partial
+from typing import Callable
+
+from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
+
+
+def _ps(command: str) -> str | None:
+    """Exécute une commande PowerShell. None si elle échoue, sinon sa sortie."""
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+            capture_output=True, text=True, errors="replace", timeout=45,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+# --------------------------------------------------------------------------
+# Interprétation des réponses. Chaque fonction reçoit la sortie PowerShell
+# (jamais None) et rend (statut, preuve).
+# --------------------------------------------------------------------------
+
+def _is_true(out: str) -> bool:
+    return out.strip().lower() in ("true", "1", "on")
+
+
+def expect_true(label: str, bad: str = FAIL) -> Callable[[str], Verdict]:
+    def judge(out: str) -> Verdict:
+        if out == "":
+            return SKIP, f"{label} : valeur illisible"
+        return (PASS if _is_true(out) else bad), f"{label} = {out}"
+    return judge
+
+
+def expect_false(label: str, bad: str = FAIL) -> Callable[[str], Verdict]:
+    def judge(out: str) -> Verdict:
+        if out == "":
+            return SKIP, f"{label} : valeur illisible"
+        return (bad if _is_true(out) else PASS), f"{label} = {out}"
+    return judge
+
+
+def expect_empty(ok: str, bad_label: str) -> Callable[[str], Verdict]:
+    def judge(out: str) -> Verdict:
+        return (PASS, ok) if out == "" else (FAIL, f"{bad_label} : {out}")
+    return judge
+
+
+def policy_value(label: str, good: set[str], unset: str) -> Callable[[str], Verdict]:
+    """Valeur de registre de type stratégie : absente = réglage par défaut de Windows."""
+    def judge(out: str) -> Verdict:
+        if out == "":
+            return WARN, unset
+        return (PASS if out in good else WARN), f"{label} = {out}"
+    return judge
+
+
+def max_days(label: str, ok: int, warn: int) -> Callable[[str], Verdict]:
+    def judge(out: str) -> Verdict:
+        if not out.lstrip("-").isdigit():
+            return SKIP, f"{label} : valeur illisible"
+        days = int(out)
+        status = PASS if days <= ok else WARN if days <= warn else FAIL
+        return status, f"{label} : {days} jour(s)"
+    return judge
+
+
+def judge_exclusions(out: str) -> Verdict:
+    if not out.isdigit():
+        return SKIP, "Lecture des exclusions impossible"
+    n = int(out)
+    return (PASS, "Aucune exclusion de dossier") if n == 0 else (WARN, f"{n} exclusion(s) de dossier à justifier")
+
+
+def judge_rdp(out: str) -> Verdict:
+    # Sortie attendue : « <fDenyTSConnections>;<UserAuthentication> »
+    deny, _, nla = out.partition(";")
+    if deny == "":
+        return SKIP, "Configuration du Bureau à distance illisible"
+    if deny == "1":
+        return PASS, "Bureau à distance désactivé"
+    return (PASS, "Bureau à distance activé avec NLA") if nla == "1" else (FAIL, "Bureau à distance activé sans NLA")
+
+
+def judge_bitlocker(out: str) -> Verdict:
+    if out == "":
+        return SKIP, "État BitLocker illisible"
+    return (PASS if out in ("On", "1") else FAIL), f"ProtectionStatus = {out}"
+
+
+def _net_accounts_values(out: str) -> list[str]:
+    """Valeurs de `net accounts` dans l'ordre. Les libellés dépendent de la langue
+    de Windows, l'ordre des lignes non : on ne lit donc que ce qui suit le « : »."""
+    return [line.rsplit(":", 1)[1].strip() for line in out.splitlines() if ":" in line]
+
+
+def judge_min_password_length(out: str) -> Verdict:
+    values = _net_accounts_values(out)
+    if len(values) < 6 or not values[3].isdigit():
+        return SKIP, "Sortie de net accounts illisible"
+    n = int(values[3])
+    status = PASS if n >= 12 else WARN if n >= 8 else FAIL
+    return status, f"Longueur minimale exigée : {n} caractère(s)"
+
+
+def judge_lockout(out: str) -> Verdict:
+    values = _net_accounts_values(out)
+    if len(values) < 6:
+        return SKIP, "Sortie de net accounts illisible"
+    value = values[5]
+    if value.isdigit() and 0 < int(value) <= 10:
+        return PASS, f"Verrouillage après {value} échecs"
+    return FAIL, f"Seuil de verrouillage : {value} (aucun verrouillage ou seuil trop haut)"
+
+
+def judge_admin_count(out: str) -> Verdict:
+    if not out.isdigit():
+        return SKIP, "Liste des administrateurs illisible"
+    n = int(out)
+    return (PASS if n <= 2 else WARN), f"{n} compte(s) actif(s) dans le groupe Administrateurs"
+
+
+def judge_service_start(out: str) -> Verdict:
+    if out == "":
+        return SKIP, "Service Windows Update illisible"
+    return (FAIL if out.lower() == "disabled" else PASS), f"Démarrage du service : {out}"
+
+
+def judge_feature_disabled(out: str) -> Verdict:
+    if out in ("", "NoAdmin"):
+        return SKIP, "Droits administrateur requis pour lire l'état de la fonctionnalité"
+    if out == "Absent":
+        return PASS, "Fonctionnalité absente de cette version de Windows"
+    return (FAIL if out.lower().startswith("enabled") else PASS), f"État : {out}"
+
+
+def judge_smartscreen(out: str) -> Verdict:
+    if out.lower() == "off":
+        return FAIL, "SmartScreenEnabled = Off"
+    return PASS, f"SmartScreenEnabled = {out or 'valeur par défaut (activé)'}"
+
+
+def judge_inactivity(out: str) -> Verdict:
+    if out.isdigit() and 0 < int(out) <= 900:
+        return PASS, f"Verrouillage après {int(out) // 60} min d'inactivité"
+    return WARN, "Aucun verrouillage automatique imposé par stratégie (vérifier l'écran de veille)"
+
+
+# --------------------------------------------------------------------------
+# Catalogue : fiche + question PowerShell + interprétation
+# --------------------------------------------------------------------------
+
+_POL = "HKLM:\\SOFTWARE\\Policies\\Microsoft"
+_TS = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server"
+S = Spec
+
+_CHECKS: list[tuple[Spec, str, Callable[[str], Verdict]]] = [
+    # --- Réseau -----------------------------------------------------------
+    (S("WIN-NET-01", "Pare-feu Windows actif sur les trois profils", "Réseau", "elevee",
+       "Le pare-feu bloque les connexions entrantes non sollicitées. Windows a trois profils (domaine, privé, public) : "
+       "un seul désactivé suffit à exposer le PC sur le type de réseau correspondant, par exemple un Wi-Fi public.",
+       "Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True",
+       "ISO 27001 A.13.1 ; baseline Microsoft"),
+     "(Get-NetFirewallProfile | Where-Object {$_.Enabled -ne 'True' -and $_.Enabled -ne 1}).Name -join ','",
+     expect_empty("Domain, Private et Public activés", "Profils désactivés")),
+    (S("WIN-NET-02", "SMBv1 désactivé", "Réseau", "elevee",
+       "SMBv1 est la vieille version du partage de fichiers Windows. Elle contient des failles graves, dont celle utilisée par le rançongiciel WannaCry en 2017 pour se propager seul de PC en PC.",
+       "Set-SmbServerConfiguration -EnableSMB1Protocol $false",
+       "Protocole obsolète (cours RIA)"),
+     "(Get-SmbServerConfiguration).EnableSMB1Protocol", expect_false("EnableSMB1Protocol")),
+    (S("WIN-NET-03", "Bureau à distance désactivé ou protégé par NLA", "Accès distant", "moyenne",
+       "Le Bureau à distance (RDP) permet de piloter le PC par le réseau : c'est une cible très prisée. "
+       "NLA oblige à s'authentifier avant même que l'écran de connexion s'affiche, ce qui bloque une partie des attaques.",
+       "Désactiver le Bureau à distance s'il est inutile, sinon exiger l'authentification au niveau du réseau.",
+       "CIS Windows 18.9"),
+     f"$d=(Get-ItemProperty '{_TS}').fDenyTSConnections; "
+     f"$n=(Get-ItemProperty '{_TS}\\WinStations\\RDP-Tcp').UserAuthentication; [string]$d+';'+[string]$n",
+     judge_rdp),
+    (S("WIN-NET-04", "Résolution de noms LLMNR désactivée", "Réseau", "moyenne",
+       "Quand le DNS ne connaît pas un nom, Windows demande à tout le réseau local « qui est ce nom ? » via LLMNR. "
+       "N'importe quelle machine peut répondre « c'est moi » et recevoir ainsi des tentatives de connexion qui ne lui étaient pas destinées.",
+       "Stratégie : Configuration ordinateur > Modèles d'administration > Réseau > Client DNS > Désactiver la résolution de noms multidiffusion.",
+       "Protocole à risque (cours RIA)"),
+     f"(Get-ItemProperty '{_POL}\\Windows NT\\DNSClient' -ErrorAction SilentlyContinue).EnableMulticast",
+     policy_value("EnableMulticast", {"0"}, "LLMNR actif (réglage par défaut de Windows)")),
+    (S("WIN-NET-05", "Pare-feu : connexions entrantes bloquées par défaut", "Réseau", "elevee",
+       "Un pare-feu actif mais réglé sur « tout autoriser en entrée » ne filtre rien. Le bon réglage refuse tout ce qui n'a pas de règle explicite.",
+       "Set-NetFirewallProfile -Profile Domain,Private,Public -DefaultInboundAction Block",
+       "Baseline Microsoft"),
+     "(Get-NetFirewallProfile | Where-Object {$_.DefaultInboundAction -eq 'Allow'}).Name -join ','",
+     expect_empty("Entrée bloquée par défaut sur tous les profils", "Profils qui autorisent tout en entrée")),
+    # --- Anti-malware -----------------------------------------------------
+    (S("WIN-AV-01", "Protection antivirus en temps réel active", "Anti-malware", "critique",
+       "La protection en temps réel analyse chaque fichier au moment où il est ouvert ou téléchargé. Sans elle, l'antivirus ne voit un fichier malveillant qu'au prochain scan manuel, donc trop tard.",
+       "Réactiver la protection en temps réel dans Sécurité Windows (ou vérifier l'antivirus tiers).",
+       "ISO 27001 A.12.2"),
+     "(Get-MpComputerStatus).RealTimeProtectionEnabled", expect_true("RealTimeProtectionEnabled")),
+    (S("WIN-AV-02", "Aucune exclusion antivirus sur un dossier", "Anti-malware", "moyenne",
+       "Un dossier exclu n'est jamais analysé : c'est un angle mort. Les logiciels malveillants cherchent justement à s'y installer ou à en créer un.",
+       "Passer en revue chaque exclusion et supprimer celles qui ne sont pas justifiées.",
+       "Baseline Microsoft"),
+     "@((Get-MpPreference).ExclusionPath | Where-Object {$_}).Count", judge_exclusions),
+    (S("WIN-AV-03", "Signatures antivirus récentes", "Anti-malware", "elevee",
+       "L'antivirus reconnaît les menaces grâce à une base de signatures mise à jour plusieurs fois par jour. Une base vieille d'une semaine ne connaît pas les menaces sorties depuis.",
+       "Lancer Windows Update ou Update-MpSignature, et vérifier que les mises à jour ne sont pas bloquées.",
+       "ISO 27001 A.12.2"),
+     "(Get-MpComputerStatus).AntivirusSignatureAge", max_days("Âge des signatures", 3, 7)),
+    (S("WIN-AV-04", "Protection contre les falsifications active", "Anti-malware", "elevee",
+       "Cette protection empêche un programme, même lancé en administrateur, de couper l'antivirus ou de modifier ses réglages en douce.",
+       "Sécurité Windows > Protection contre les virus et menaces > Gérer les paramètres > Protection contre les falsifications.",
+       "Baseline Microsoft"),
+     "(Get-MpComputerStatus).IsTamperProtected", expect_true("IsTamperProtected")),
+    (S("WIN-AV-05", "Filtre SmartScreen actif", "Anti-malware", "moyenne",
+       "SmartScreen vérifie la réputation des programmes téléchargés et prévient avant de lancer un exécutable inconnu ou signalé.",
+       "Sécurité Windows > Contrôle des applications et du navigateur > Protection fondée sur la réputation.",
+       "Baseline Microsoft"),
+     "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer' -ErrorAction SilentlyContinue).SmartScreenEnabled",
+     judge_smartscreen),
+    # --- Comptes ----------------------------------------------------------
+    (S("WIN-AUTH-01", "UAC activé", "Comptes", "elevee",
+       "L'UAC est la fenêtre « Voulez-vous autoriser cette application à apporter des modifications ? ». "
+       "Sans elle, tout programme lancé par un administrateur obtient les pleins pouvoirs sans rien demander.",
+       "Remettre EnableLUA à 1 (Paramètres de contrôle de compte d'utilisateur).",
+       "Baseline Microsoft"),
+     "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').EnableLUA",
+     expect_true("EnableLUA")),
+    (S("WIN-AUTH-02", "Compte Invité désactivé", "Comptes", "moyenne",
+       "Le compte Invité permet d'ouvrir une session sans mot de passe. Désactivé par défaut, il ne doit pas être réactivé.",
+       "Disable-LocalUser sur le compte invité.",
+       "CIS Windows 2.3.1"),
+     "(Get-LocalUser | Where-Object {$_.SID -like '*-501'}).Enabled", expect_false("Compte Invité activé")),
+    (S("WIN-AUTH-03", "Longueur minimale des mots de passe", "Comptes", "moyenne",
+       "Si Windows accepte un mot de passe vide ou de 4 caractères, quelqu'un finira par en choisir un. Imposer une longueur minimale est la règle la plus efficace contre le devinage.",
+       "net accounts /minpwlen:12",
+       "CIS Windows 1.1 ; ISO 27001 A.9.4"),
+     "net accounts", judge_min_password_length),
+    (S("WIN-AUTH-04", "Verrouillage du compte après plusieurs échecs", "Comptes", "moyenne",
+       "Sans verrouillage, on peut essayer des milliers de mots de passe à la suite sur un compte. Un blocage temporaire après quelques échecs rend ce devinage impraticable.",
+       "net accounts /lockoutthreshold:10",
+       "CIS Windows 1.2"),
+     "net accounts", judge_lockout),
+    (S("WIN-AUTH-05", "Peu de comptes administrateurs", "Comptes", "moyenne",
+       "Chaque compte administrateur est une porte vers le contrôle total du PC. Moins il y en a, moins il y a de mots de passe critiques à protéger : c'est le principe du moindre privilège.",
+       "Retirer du groupe Administrateurs les comptes qui n'en ont pas besoin au quotidien.",
+       "Principe du moindre privilège (LAA module 1)"),
+     "@(Get-LocalGroupMember -SID 'S-1-5-32-544' | Where-Object { $u = Get-LocalUser -SID $_.SID "
+     "-ErrorAction SilentlyContinue; -not $u -or $u.Enabled }).Count", judge_admin_count),
+    (S("WIN-AUTH-06", "Verrouillage automatique de la session", "Comptes", "faible",
+       "Un PC laissé ouvert et sans surveillance donne accès à tout ce que la session peut faire. Le verrouillage automatique limite cette fenêtre à quelques minutes.",
+       "Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins.",
+       "CIS Windows 2.3.7"),
+     "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System').InactivityTimeoutSecs",
+     judge_inactivity),
+    # --- Correctifs -------------------------------------------------------
+    (S("WIN-PATCH-01", "Correctifs Windows récents", "Correctifs", "elevee",
+       "Microsoft publie des correctifs de sécurité chaque mois. Un PC qui n'en a pas reçu depuis trois mois est vulnérable à des failles publiques et documentées.",
+       "Paramètres > Windows Update > Rechercher des mises à jour.",
+       "ISO 27001 A.12.6"),
+     "((Get-Date) - (Get-HotFix | Where-Object {$_.InstalledOn} | Sort-Object InstalledOn -Descending | Select-Object -First 1).InstalledOn).Days",
+     max_days("Dernier correctif installé il y a", 45, 90)),
+    (S("WIN-PATCH-02", "Service Windows Update non désactivé", "Correctifs", "elevee",
+       "Si le service Windows Update est désactivé, le PC ne recevra plus aucun correctif, même en cliquant sur « Rechercher des mises à jour ».",
+       "Set-Service wuauserv -StartupType Manual",
+       "ISO 27001 A.12.6"),
+     "(Get-Service wuauserv).StartType", judge_service_start),
+    # --- Protection du système -------------------------------------------
+    (S("WIN-SYS-01", "Démarrage sécurisé (Secure Boot) actif", "Protection du système", "moyenne",
+       "Le Secure Boot vérifie que ce qui démarre avant Windows est signé et n'a pas été modifié. Il bloque les logiciels malveillants qui s'installent sous le système pour être invisibles.",
+       "Activer le Secure Boot dans le BIOS/UEFI de la carte mère.",
+       "Baseline Microsoft"),
+     "Confirm-SecureBootUEFI", expect_true("Secure Boot")),
+    (S("WIN-SYS-02", "Protection du processus d'authentification (LSA)", "Protection du système", "moyenne",
+       "Le processus LSASS garde en mémoire les secrets de connexion des sessions ouvertes. La protection LSA interdit aux autres programmes de lire sa mémoire.",
+       "Sécurité Windows > Sécurité de l'appareil > Isolation du noyau > Protection de l'autorité de sécurité locale.",
+       "Baseline Microsoft"),
+     "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa').RunAsPPL",
+     policy_value("RunAsPPL", {"1", "2"}, "Protection LSA non configurée")),
+    (S("WIN-SYS-03", "PowerShell 2.0 désinstallé", "Protection du système", "moyenne",
+       "PowerShell 2.0 est une ancienne version sans les protections modernes (journalisation, analyse antivirus des scripts). Tant qu'elle est installée, un script peut la demander pour passer sous les radars.",
+       "Disable-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root",
+       "CIS Windows 18.9"),
+     "if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent())"
+     ".IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { 'NoAdmin' } "
+     "else { $f = Get-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root "
+     "-ErrorAction SilentlyContinue; if ($f) { [string]$f.State } else { 'Absent' } }",
+     judge_feature_disabled),
+    (S("WIN-SYS-04", "Exécution automatique des supports amovibles désactivée", "Protection du système", "faible",
+       "Avec l'exécution automatique, brancher une clé USB peut suffire à lancer un programme. La désactiver oblige à ouvrir le contenu volontairement.",
+       "Stratégie « Désactiver l'exécution automatique » sur tous les lecteurs (NoDriveTypeAutoRun = 255).",
+       "CIS Windows 18.9"),
+     "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer' -ErrorAction SilentlyContinue).NoDriveTypeAutoRun",
+     policy_value("NoDriveTypeAutoRun", {"255"}, "Exécution automatique non restreinte par stratégie")),
+    # --- Données et journalisation ---------------------------------------
+    (S("WIN-DATA-01", "Disque système chiffré (BitLocker)", "Données au repos", "moyenne",
+       "Sans chiffrement, il suffit de démonter le disque ou de démarrer sur une clé USB pour lire tous les fichiers, mot de passe Windows ou pas. BitLocker rend le disque illisible hors du PC.",
+       "Activer BitLocker (ou le chiffrement de l'appareil) sur le lecteur système.",
+       "ISO 27001 A.10 ; donnée au repos (LAA module 2)"),
+     "(Get-BitLockerVolume -MountPoint $env:SystemDrive).ProtectionStatus", judge_bitlocker),
+    (S("WIN-LOG-01", "Journalisation des scripts PowerShell", "Journalisation", "faible",
+       "Cette option enregistre dans le journal Windows le contenu des scripts PowerShell exécutés. Après un incident, c'est souvent la seule trace de ce qui a réellement été lancé.",
+       "Stratégie : Composants Windows > Windows PowerShell > Activer la journalisation de blocs de scripts.",
+       "ISO 27001 A.12.4"),
+     f"(Get-ItemProperty '{_POL}\\Windows\\PowerShell\\ScriptBlockLogging' -ErrorAction SilentlyContinue).EnableScriptBlockLogging",
+     policy_value("EnableScriptBlockLogging", {"1"}, "Journalisation des scripts non activée")),
+]
+
+
+def _run(command: str, judge: Callable[[str], Verdict]) -> Verdict:
+    out = _ps(command)
+    if out is None:
+        return SKIP, "Question impossible à poser (droits administrateur requis ou commande absente de cette édition de Windows)"
+    return judge(out)
+
+
+def catalog() -> list[Spec]:
+    return [spec for spec, _, _ in _CHECKS]
+
+
+def checks() -> list[Check]:
+    return [Check(spec, partial(_run, command, judge)) for spec, command, judge in _CHECKS]
