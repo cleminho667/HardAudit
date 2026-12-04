@@ -1,6 +1,6 @@
 #!/bin/sh
 # Script de correction HardAudit pour serveur-demo
-# Généré le 2026-12-04 par hardaudit 0.5.0 (profil serveur, score 11/100).
+# Généré le 2026-12-04 par hardaudit 0.6.0 (profil serveur, score 15/100).
 #
 # HardAudit n'a rien modifié sur cette machine : ce script ne fait rien tant qu'on ne le lance pas.
 # Relire chaque mesure avant de lancer. Chaque mesure prête demande une confirmation (o/N) ;
@@ -11,7 +11,7 @@
 #     sudo sh corrections.sh           (demande pour chaque mesure)
 #
 # Après correction, relancer hardaudit pour mesurer la progression.
-# 13 mesure(s) prête(s), 9 à faire à la main.
+# 13 mesure(s) prête(s), 10 à faire à la main.
 
 set -u
 SIMULATION=0
@@ -153,6 +153,24 @@ echo; echo 'NET-06 : Aucun partage réseau ouvert à tous. À faire à la main, 
 appliquer 'PATCH-01' 'Mises à jour de sécurité automatiques' <<'FIN'
 if command -v apt-get >/dev/null; then apt-get install -y unattended-upgrades && dpkg-reconfigure -f noninteractive unattended-upgrades; elif command -v dnf >/dev/null; then dnf install -y dnf-automatic && systemctl enable --now dnf-automatic-install.timer; else echo 'Gestionnaire de paquets non reconnu'; false; fi
 FIN
+
+# ----------------------------------------------------------------------------------------------
+# PERS-02 : Aucune tâche planifiée suspecte
+# Échec, gravité élevée, à traiter en 0-6 mois.
+# Constat : Entrées suspectes : maj-systeme (root) (téléchargement exécuté directement). 1 tâche(s) cron, 0
+#           script(s) cron.hourly/daily/weekly/monthly, 0 minuteur(s) systemd créé(s) par l'administrateur.
+# Pourquoi : cron relance des commandes à heure fixe, souvent en root. Une tâche ajoutée par un attaquant, ou
+#            un script lancé par root mais modifiable par tous, donne un accès qui revient tout seul même
+#            après nettoyage.
+# Note : Le constat nomme la crontab ou le script concerné.
+# À faire à la main, après vérification.
+# Mesure : Examiner la tâche (crontab -l -u <compte>, /etc/cron.d), la retirer si elle n'est pas reconnue,
+#          et retirer le droit d'écriture « autres » sur les scripts lancés par root (chmod o-w <script>).
+# Commandes à adapter (remplacer <...>), puis lancer une par une :
+#     crontab -l -u <compte>
+#     crontab -e -u <compte>
+#     chmod o-w <script>
+echo; echo 'PERS-02 : Aucune tâche planifiée suspecte. À faire à la main, voir le commentaire dans le script.'
 
 # ----------------------------------------------------------------------------------------------
 # SSH-01 : Connexion SSH directe en root désactivée

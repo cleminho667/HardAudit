@@ -11,7 +11,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **perso** : PC personnel hors domaine : les stratégies de groupe d'entreprise ne comptent plus, les réglages qui protègent surtout un réseau d'entreprise pèsent moins. 9 contrôle(s) ajusté(s).
 - **serveur** : Machine qui rend des services à d'autres : l'accès distant, les comptes et la journalisation pèsent plus, la navigation web moins. 9 contrôle(s) ajusté(s).
 
-## Linux (23 contrôles)
+## Linux (25 contrôles)
 
 ### Accès distant
 
@@ -166,6 +166,24 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Script de correction** : appliquée après confirmation
 - **Référence** : CIS Linux 1.5
 
+### Persistance
+
+#### PERS-01 : Rien de suspect lancé au démarrage
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Pour survivre au redémarrage, un logiciel malveillant s'inscrit au démarrage : unité systemd, /etc/rc.local, lancement automatique de session, ou /etc/ld.so.preload (bibliothèque injectée dans tous les programmes, technique de rootkit). HardAudit signale les commandes typiques d'une attaque (téléchargement exécuté directement, base64, reverse shell, programme dans /tmp ou /dev/shm) et les programmes modifiables par tous.
+- **Correction** : Examiner l'unité signalée (systemctl cat <unité>), la désactiver si elle n'est pas reconnue (systemctl disable --now <unité>) et chercher comment elle est arrivée là. Vider /etc/ld.so.preload seulement après avoir identifié la bibliothèque.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
+- **Référence** : MITRE ATT&CK T1543.002, T1037.004, T1574.006
+
+#### PERS-02 : Aucune tâche planifiée suspecte
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : cron relance des commandes à heure fixe, souvent en root. Une tâche ajoutée par un attaquant, ou un script lancé par root mais modifiable par tous, donne un accès qui revient tout seul même après nettoyage.
+- **Correction** : Examiner la tâche (crontab -l -u <compte>, /etc/cron.d), la retirer si elle n'est pas reconnue, et retirer le droit d'écriture « autres » sur les scripts lancés par root (chmod o-w <script>).
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
+- **Référence** : MITRE ATT&CK T1053.003 ; CIS Linux 5.1
+
 ### Réseau
 
 #### NET-01 : Routage IP désactivé
@@ -216,7 +234,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 2.2 ; ISO 27001 A.13.1
 
-## Windows (27 contrôles)
+## Windows (30 contrôles)
 
 ### Accès distant
 
@@ -371,6 +389,32 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.4
 - **Selon le profil** : perso : hors profil (ces journaux servent à une équipe qui les surveille ; sur un PC personnel personne ne les lit) ; serveur : gravité moyenne (sur un serveur, les journaux sont la base de l'analyse d'incident)
+
+### Persistance
+
+#### WIN-PERS-01 : Rien de suspect lancé au démarrage
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Un logiciel malveillant qui veut survivre au redémarrage s'inscrit au démarrage : clés Run du registre, dossier Démarrage, ou détournement de Winlogon. HardAudit ne juge pas une entrée sur son nom mais sur des faits : signature de l'éditeur, emplacement du programme (un dossier temporaire ou Téléchargements n'est pas un lieu d'installation) et forme de la commande (PowerShell encodé, téléchargement au lancement). Les lanceurs de jeux et pilotes signés installés dans AppData ne sont donc pas signalés.
+- **Correction** : Pour chaque entrée signalée : vérifier l'éditeur et l'emplacement du fichier, chercher son nom en ligne, puis la désactiver (Gestionnaire des tâches > Démarrage) et lancer une analyse antivirus complète.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
+- **Référence** : MITRE ATT&CK T1547.001, T1547.004 ; ISO 27001 A.12.2
+
+#### WIN-PERS-02 : Aucune tâche planifiée suspecte
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Une tâche planifiée peut relancer un programme à chaque connexion ou toutes les cinq minutes, discrètement : c'est l'un des moyens de persistance préférés des attaquants, car on ne regarde presque jamais la liste. Les mêmes règles qu'au démarrage s'appliquent, sur toutes les tâches actives, y compris celles rangées sous \Microsoft\ où l'on cherche à se fondre.
+- **Correction** : Examiner la tâche signalée (Planificateur de tâches > son dossier), la désactiver si elle n'est pas reconnue (Disable-ScheduledTask, réversible) et lancer une analyse antivirus complète.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
+- **Référence** : MITRE ATT&CK T1053.005 ; ISO 27001 A.12.2
+
+#### WIN-PERS-03 : Services automatiques sains
+
+- **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
+- **Pourquoi** : Un service démarre avec le système, souvent avec les pleins droits. Deux faiblesses classiques : un service dont le programme n'est pas signé et se trouve dans un dossier modifiable sans droits administrateur (n'importe quel programme peut le remplacer), et un chemin sans guillemets contenant un espace, qui permet à un programme déposé au bon endroit (C:\Program.exe) d'être lancé à sa place.
+- **Correction** : Chemin sans guillemets : ajouter les guillemets dans la valeur ImagePath du service (registre, HKLM\SYSTEM\CurrentControlSet\Services\<service>). Service non signé inconnu : le désactiver et chercher d'où il vient.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
+- **Référence** : MITRE ATT&CK T1543.003, T1574.009 ; CIS Windows 5
 
 ### Protection du système
 

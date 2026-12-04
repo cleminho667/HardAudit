@@ -33,6 +33,48 @@ Lockout observation window (minutes):                 30
 Computer role:                                        WORKSTATION
 The command completed successfully."""
 
+RUN = "HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+STARTUP_DIR = "C:\\Users\\clem\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+PY = "C:\\Users\\clem\\AppData\\Local\\Programs\\Python\\Python312\\pythonw.exe"
+
+
+def rows(marker, *lines):
+    return "\n".join([marker] + ["\t".join(line) for line in lines])
+
+
+# PC de joueur ordinaire : lanceurs et utilitaires signés, certains installés dans AppData.
+STARTUP_GOOD = rows(
+    "#demarrage",
+    (RUN, "Discord", '"C:\\Users\\clem\\AppData\\Local\\Discord\\Update.exe" --processStart Discord.exe',
+     "C:\\Users\\clem\\AppData\\Local\\Discord\\Update.exe", "Valid", "Discord Inc.", ""),
+    (RUN, "RiotClient", '"C:\\Riot Games\\Riot Client\\RiotClientServices.exe" --launch-background-mode',
+     "C:\\Riot Games\\Riot Client\\RiotClientServices.exe", "Valid", "Riot Games, Inc.", ""),
+    (RUN, "Medal", '"C:\\Users\\clem\\AppData\\Local\\Medal\\update.exe" --processStart Medal.exe',
+     "C:\\Users\\clem\\AppData\\Local\\Medal\\update.exe", "NotSigned", "", "off"),
+    (RUN, "SecurityHealth", "%windir%\\system32\\SecurityHealthSystray.exe",
+     "C:\\WINDOWS\\system32\\SecurityHealthSystray.exe", "Systeme", "", ""),
+    (STARTUP_DIR, "serveur.lnk", f'"{PY}" C:\\Users\\clem\\Documents\\dojo\\serveur.py', PY, "Valid",
+     "Python Software Foundation", ""),
+    ("winlogon", "Shell", "explorer.exe"),
+    ("winlogon", "Userinit", "C:\\Windows\\system32\\userinit.exe,"),
+)
+TASKS_GOOD = rows(
+    "#taches",
+    ("\\Microsoft\\Windows\\Defrag\\", "ScheduledDefrag", '"%windir%\\system32\\defrag.exe" -c -h -o',
+     "C:\\WINDOWS\\system32\\defrag.exe", "Systeme", "", ""),
+    ("\\", "OverwolfUpdaterTask", '"C:\\Program Files (x86)\\Overwolf\\OverwolfUpdater.exe" --task',
+     "C:\\Program Files (x86)\\Overwolf\\OverwolfUpdater.exe", "Valid", "Overwolf Ltd", ""),
+    ("\\Razer\\", "Razer Synapse Updater", '"C:\\Program Files (x86)\\Razer\\RazerUpdater.exe" ',
+     "C:\\Program Files (x86)\\Razer\\RazerUpdater.exe", "Valid", "Razer USA Ltd.", ""),
+)
+SERVICES_GOOD = rows(
+    "#services",
+    ("service", "Dnscache", "C:\\Windows\\system32\\svchost.exe -k NetworkService -p",
+     "C:\\Windows\\system32\\svchost.exe", "Systeme", "", ""),
+    ("service", "vgc", '"C:\\Program Files\\Riot Vanguard\\vgc.exe"', "C:\\Program Files\\Riot Vanguard\\vgc.exe",
+     "Valid", "Riot Games, Inc.", ""),
+)
+
 GOOD = {
     "WIN-NET-01": "", "WIN-NET-02": "False", "WIN-NET-03": "1;1", "WIN-NET-04": "0", "WIN-NET-05": "",
     "WIN-NET-06": "#ports\ntcp;135\ntcp;445\ntcp;7680\nudp;5353\nudp;137",
@@ -46,6 +88,7 @@ GOOD = {
     "WIN-PATCH-01": "12", "WIN-PATCH-02": "Manual",
     "WIN-SYS-01": "True", "WIN-SYS-02": "1", "WIN-SYS-03": "Disabled", "WIN-SYS-04": "255",
     "WIN-DATA-01": "On", "WIN-LOG-01": "1",
+    "WIN-PERS-01": STARTUP_GOOD, "WIN-PERS-02": TASKS_GOOD, "WIN-PERS-03": SERVICES_GOOD,
 }
 
 BAD = {
@@ -63,6 +106,15 @@ BAD = {
     "WIN-PATCH-01": ("200", FAIL), "WIN-PATCH-02": ("Disabled", FAIL),
     "WIN-SYS-01": ("False", FAIL), "WIN-SYS-02": ("", WARN), "WIN-SYS-03": ("Enabled", FAIL),
     "WIN-SYS-04": ("", WARN), "WIN-DATA-01": ("Off", FAIL), "WIN-LOG-01": ("", WARN),
+    "WIN-PERS-01": (STARTUP_GOOD + "\n" + "\t".join((RUN, "Updater", "powershell -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0A",
+                                                    "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+                                                    "Systeme", "", "")), FAIL),
+    "WIN-PERS-02": (TASKS_GOOD + "\n" + "\t".join(("\\Microsoft\\Windows\\Update\\", "WinUpdateCheck",
+                                                  '"C:\\Users\\clem\\AppData\\Local\\Temp\\svch0st.exe"',
+                                                  "C:\\Users\\clem\\AppData\\Local\\Temp\\svch0st.exe",
+                                                  "NotSigned", "", "")), FAIL),
+    "WIN-PERS-03": (SERVICES_GOOD + "\n" + "\t".join(("service", "MonAgent", "C:\\Program Files\\Mon Outil\\agent.exe -service",
+                                                     "C:\\Program Files\\Mon Outil\\agent.exe", "Valid", "Éditeur", "")), WARN),
 }
 
 

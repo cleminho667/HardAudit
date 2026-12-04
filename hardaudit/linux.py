@@ -21,6 +21,7 @@ from typing import Callable
 
 from .common import describe_program, judge_inactive, judge_listeners
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
+from .persistence import scheduled_linux, startup_linux
 
 # --------------------------------------------------------------------------
 # Outils de lecture
@@ -601,6 +602,21 @@ _FILE_CHECKS: list[tuple[Spec, Callable[[Path], Verdict]]] = [
        "Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, "
        "en lecture seule si possible, sans no_root_squash.",
        "CIS Linux 2.2 ; ISO 27001 A.13.1"), open_shares),
+    (S("PERS-01", "Rien de suspect lancé au démarrage", "Persistance", "elevee",
+       "Pour survivre au redémarrage, un logiciel malveillant s'inscrit au démarrage : unité systemd, /etc/rc.local, "
+       "lancement automatique de session, ou /etc/ld.so.preload (bibliothèque injectée dans tous les programmes, "
+       "technique de rootkit). HardAudit signale les commandes typiques d'une attaque (téléchargement exécuté "
+       "directement, base64, reverse shell, programme dans /tmp ou /dev/shm) et les programmes modifiables par tous.",
+       "Examiner l'unité signalée (systemctl cat <unité>), la désactiver si elle n'est pas reconnue "
+       "(systemctl disable --now <unité>) et chercher comment elle est arrivée là. Vider /etc/ld.so.preload "
+       "seulement après avoir identifié la bibliothèque.",
+       "MITRE ATT&CK T1543.002, T1037.004, T1574.006"), startup_linux),
+    (S("PERS-02", "Aucune tâche planifiée suspecte", "Persistance", "elevee",
+       "cron relance des commandes à heure fixe, souvent en root. Une tâche ajoutée par un attaquant, ou un script "
+       "lancé par root mais modifiable par tous, donne un accès qui revient tout seul même après nettoyage.",
+       "Examiner la tâche (crontab -l -u <compte>, /etc/cron.d), la retirer si elle n'est pas reconnue, et retirer le "
+       "droit d'écriture « autres » sur les scripts lancés par root (chmod o-w <script>).",
+       "MITRE ATT&CK T1053.003 ; CIS Linux 5.1"), scheduled_linux),
 ]
 
 _FIREWALL = S("NET-02", "Pare-feu local actif", "Réseau", "elevee",

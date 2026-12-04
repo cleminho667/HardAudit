@@ -1,5 +1,35 @@
 # Journal des modifications
 
+## 0.6.0
+
+- **Contrôles de persistance** (5 nouveaux, catégorie « Persistance ») : ce qui se
+  relance tout seul, là où un logiciel malveillant s'installe pour survivre au
+  redémarrage. Lecture seule, références MITRE ATT&CK.
+  - WIN-PERS-01 : clés Run et RunOnce (machine, utilisateur, 32 bits), dossiers
+    Démarrage, Winlogon (Shell, Userinit). Les entrées désactivées dans le
+    Gestionnaire des tâches sont comptées à part et pas jugées.
+  - WIN-PERS-02 : toutes les tâches planifiées actives, y compris sous `\Microsoft\`.
+  - WIN-PERS-03 : services en démarrage automatique (programme non signé dans un
+    dossier modifiable sans droits admin, chemin sans guillemets avec un espace).
+  - PERS-01 (Linux) : unités systemd de `/etc` et des utilisateurs, rc.local,
+    lancements de session, `/etc/ld.so.preload`.
+  - PERS-02 (Linux) : /etc/crontab, /etc/cron.d, crontabs des utilisateurs,
+    scripts cron.hourly/daily/weekly/monthly, tâches at.
+- Peu de faux positifs sur un PC ordinaire : une entrée est jugée sur sa signature
+  (Get-AuthenticodeSignature), l'emplacement du programme et la forme de la
+  commande, pas sur son nom. Échec : PowerShell encodé, téléchargement au lancement,
+  mshta/regsvr32/certutil détournés, non signé dans Temp ou Téléchargements,
+  signature invalide, Winlogon détourné, ld.so.preload, reverse shell, programme
+  dans /tmp ou /dev/shm, script modifiable par tous lancé par root. À vérifier :
+  non signé dans le profil (AppData) ou modifiable par tous selon ses droits NTFS,
+  script lancé depuis le profil, programme
+  d'un dossier personnel lancé en root, chemin de service sans guillemets.
+  Programme introuvable : « à examiner », sans pénalité.
+- Script de correction : commandes en commentaire pour examiner et désactiver
+  (réversible) les entrées signalées.
+- 214 tests, dont l'analyse syntaxique de toutes les questions PowerShell (CI) et
+  leur exécution réelle sur le runner Windows.
+
 ## 0.5.0
 
 - **Script de correction** (`--corrections corrections.ps1`, ou `.sh` sous Linux ;

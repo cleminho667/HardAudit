@@ -1,5 +1,5 @@
 ﻿# Script de correction HardAudit pour pc-demo
-# Généré le 2026-12-04 par hardaudit 0.5.0 (profil entreprise, score 95/100).
+# Généré le 2026-12-04 par hardaudit 0.6.0 (profil entreprise, score 95/100).
 #
 # HardAudit n'a rien modifié sur cette machine : ce script ne fait rien tant qu'on ne le lance pas.
 # Relire chaque mesure avant de lancer. Chaque mesure prête demande une confirmation (o/N) ;
