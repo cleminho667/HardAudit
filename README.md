@@ -92,7 +92,8 @@ Chaque contrôle finit dans un des quatre états :
 
 Le **score** pondère chaque contrôle par sa gravité : critique 10, élevée 6,
 moyenne 3, faible 1. Rater un contrôle critique pèse donc dix fois plus que
-rater un contrôle faible.
+rater un contrôle faible. Un 100 veut dire qu'il ne reste aucun écart : tant qu'il y en a un,
+même faible ou accepté, le score s'arrête à 99.
 
 Le **plan d'action** range les écarts en trois périodes : 0-6 mois, 6-12 mois,
 12+ mois. Tout **échec** va en 0-6 mois, quelle que soit sa gravité, même quand un
@@ -322,7 +323,7 @@ hardaudit/
   history.py   historique des audits et évolution du score
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         317 tests
+tests/         318 tests
 ```
 
 Trois choix de conception :

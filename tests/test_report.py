@@ -32,6 +32,16 @@ def test_score_weights_severity():
     assert report_of(("A", "elevee", SKIP)).score == 0
 
 
+def test_100_means_no_gap_left():
+    many = [(f"C{i}", "critique", PASS) for i in range(20)]
+    # 200,5 points sur 201, soit 99,75 : l'arrondi donnait 100 avec un point encore à surveiller.
+    r = report_of(*many, ("L", "faible", WARN))
+    assert r.score == 99
+    r.results[-1].accepted = "motif"
+    assert r.score == 99
+    assert report_of(*many, ("L", "faible", PASS), ("S", "faible", SKIP)).score == 100
+
+
 def test_findings_sorted_failures_first_then_severity():
     # Tous en 0-6 mois : les échecs d'abord (du plus grave au moins grave), puis les points à surveiller
     r = report_of(("A", "faible", FAIL), ("B", "critique", WARN), ("C", "critique", FAIL), ("D", "moyenne", PASS))

@@ -136,6 +136,8 @@ class Report:
         """Score sur 100 pondéré par la gravité.
 
         Les contrôles ignorés ou hors profil ne comptent pas ; un ATTENTION compte pour moitié.
+        100 veut dire « aucun écart » : l'arrondi ne peut pas y mener tant qu'il en reste un,
+        même accepté.
         """
         total = earned = 0.0
         for r in self.results:
@@ -144,7 +146,10 @@ class Report:
             weight = SEVERITY[r.severity][0]
             total += weight
             earned += weight if r.status == PASS else weight / 2 if r.status == WARN else 0
-        return round(100 * earned / total) if total else 0
+        if not total:
+            return 0
+        score = round(100 * earned / total)
+        return min(score, 99) if earned < total else score
 
     @property
     def counts(self) -> dict[str, int]:
