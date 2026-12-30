@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 0.12.0
+
+- **CyberFundamentals et NIS2** : chaque contrôle est relié aux exigences de
+  CyberFundamentals 2025 (CCB, Belgique) et aux points de l'article 21 de NIS2, dans tous les
+  rapports. En SARIF, ce sont des taxonomies standard.
+- `--referentiel cyberfundamentals` range le rapport par exigence (terminal, HTML, Markdown, JSON).
+- `--couverture` montre les 218 exigences du référentiel : celles que HardAudit vérifie, celles
+  qu'il couvre en partie, et celles qu'il ne vérifie pas. Aucune conformité n'est revendiquée.
+
 ## 0.11.1
 
 - Correction : le score s'arrête à 99 tant qu'il reste un écart. L'arrondi pouvait donner

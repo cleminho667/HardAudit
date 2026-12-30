@@ -52,14 +52,16 @@
 
 ## 3. Mesures recommandées
 
-| Réf. | Mesure | Référence |
-| --- | --- | --- |
-| WIN-PATCH-03 | Mettre à jour les logiciels nommés, en commençant par ceux du catalogue CISA (winget upgrade --id <identifiant>), et désinstaller ceux qui ne servent plus. | CISA KEV ; CIS Controls 7 ; ISO 27001 A.12.6 |
-| WIN-AUTH-03 | net accounts /minpwlen:12 | CIS Windows 1.1 ; ISO 27001 A.9.4 |
-| WIN-NET-04 | Stratégie : Configuration ordinateur > Modèles d'administration > Réseau > Client DNS > Désactiver la résolution de noms multidiffusion. | Protocole à risque (cours RIA) |
-| WIN-AUTH-06 | Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins. | CIS Windows 2.3.7 |
-| WIN-LOG-01 | Stratégie : Composants Windows > Windows PowerShell > Activer la journalisation de blocs de scripts. | ISO 27001 A.12.4 |
-| WIN-SYS-04 | Stratégie « Désactiver l'exécution automatique » sur tous les lecteurs (NoDriveTypeAutoRun = 255). | CIS Windows 18.9 |
+| Réf. | Mesure | Référence | CyberFundamentals 2025 et NIS2 |
+| --- | --- | --- | --- |
+| WIN-PATCH-03 | Mettre à jour les logiciels nommés, en commençant par ceux du catalogue CISA (winget upgrade --id <identifiant>), et désinstaller ceux qui ne servent plus. | CISA KEV ; CIS Controls 7 ; ISO 27001 A.12.6 | CyFun ID.AM-08.2, ID.RA-01.1, PR.PS-02.1 ; NIS2 art. 21.2 e), g) |
+| WIN-AUTH-03 | net accounts /minpwlen:12 | CIS Windows 1.1 ; ISO 27001 A.9.4 | CyFun PR.AA-01.1 ; NIS2 art. 21.2 g), i) |
+| WIN-NET-04 | Stratégie : Configuration ordinateur > Modèles d'administration > Réseau > Client DNS > Désactiver la résolution de noms multidiffusion. | Protocole à risque (cours RIA) | CyFun PR.PS-01.3 ; NIS2 art. 21.2 e), g) |
+| WIN-AUTH-06 | Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins. | CIS Windows 2.3.7 | CyFun PR.PS-01.1 ; NIS2 art. 21.2 g), i) |
+| WIN-LOG-01 | Stratégie : Composants Windows > Windows PowerShell > Activer la journalisation de blocs de scripts. | ISO 27001 A.12.4 | CyFun PR.PS-04.1, DE.CM-09.1 ; NIS2 art. 21.2 b) |
+| WIN-SYS-04 | Stratégie « Désactiver l'exécution automatique » sur tous les lecteurs (NoDriveTypeAutoRun = 255). | CIS Windows 18.9 | CyFun PR.DS-01.5 ; NIS2 art. 21.2 e), g) |
+
+Correspondance établie par HardAudit, non validée par le CCB. Elle porte sur la configuration technique de cette machine : elle ne prouve pas la conformité d'une organisation à CyberFundamentals ni à NIS2.
 
 ## 4. Plan d'action priorisé
 

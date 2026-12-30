@@ -24,6 +24,8 @@ jobs:
       - run: python -m hardaudit --profil perso --min-score 0 -o audit.sarif
       # Vrai gestionnaire de paquets et vrai catalogue CISA (réseau).
       - run: python -m hardaudit --logiciels --verbose --sans-historique --min-score 0
+      - run: python -m hardaudit --sans-historique --min-score 0 --referentiel cyberfundamentals
+      - run: python -m hardaudit --couverture -o couverture.html
       # Script de correction généré sur la vraie machine de CI, lancé en simulation seulement.
       - run: python -m hardaudit --min-score 0 --corrections corrections.ps1 -o audit.json
         if: runner.os == 'Windows'

@@ -13,6 +13,10 @@ _COVER_TONE = {fw.CHECKED: "ok", fw.PARTIAL: "warn", fw.NOT_CHECKED: "skip"}
 _SHORT = ((PASS, "OK"), (FAIL, "en échec"), (WARN, "à surveiller"), (SKIP, "non vérifiable(s)"), (NA, "hors profil"))
 
 
+def _cap(text: str) -> str:
+    return text[:1].upper() + text[1:]   # capitalize() mettrait « Basic » en minuscules
+
+
 def groups(report: Report) -> list[tuple[fw.Requirement, list[Result]]]:
     """Exigences touchées par au moins un contrôle de cet audit, dans l'ordre du référentiel."""
     out = []
@@ -43,7 +47,7 @@ def _headline(report: Report) -> str:
 
 def _coverage_line() -> str:
     n = fw.coverage_counts()
-    return (f"Sur les {len(fw.REQUIREMENTS)} exigences de {fw.NAME}, HardAudit en vérifie {n[fw.CHECKED]}, "
+    return (f"Sur les {len(fw.REQUIREMENTS)} exigences de {fw.NAME}, HardAudit en vérifie {n[fw.CHECKED]} sur la machine, "
             f"en couvre {n[fw.PARTIAL]} en partie et n'en vérifie pas {n[fw.NOT_CHECKED]}.")
 
 
@@ -67,7 +71,7 @@ def to_text(report: Report) -> str:
              f"Profil : {_profile_label(report)}",
              f"Score : {report.score}/100 (niveau {grade(report.score)})", _headline(report)]
     for req, results in groups(report):
-        lines += ["", f"== {req.id} ({req.label}) : {req.title} ==",
+        lines += ["", f"== {req.id} : {req.title}{f' ({req.label})' if req.label else ''} ==",
                   f"{MARK[state(results)]} {tally(results)}   {fw.nis2_label(r.id for r in results)}"]
         for r in results:
             lines.append(f"    {MARK[r.status]} {r.id}  {r.title}")
@@ -84,9 +88,10 @@ def coverage_text() -> str:
         for req in fw.REQUIREMENTS:
             if req.coverage == status:
                 checks = fw.checks_for(req.id)
-                lines.append(f"{req.id:<13} {req.label:<22} {req.title}" + (f" [{', '.join(checks)}]" if checks else ""))
+                lines.append(f"{req.id:<12} {req.title}" + (f" ({req.label})" if req.label else "")
+                             + (f" [{', '.join(checks)}]" if checks else ""))
                 if req.note:
-                    lines.append(f"{'':<13} {req.note}")
+                    lines.append(f"{'':<12} {req.note}")
     lines += ["", "== Article 21, paragraphe 2, de la directive NIS2 =="]
     for point in fw.NIS2:
         lines += [f"{point.letter}) {point.title} : {fw.COVERAGE[point.coverage].lower()}", f"   {point.note}"]
@@ -106,7 +111,7 @@ def to_markdown(report: Report) -> str:
            f"> {fw.NOTICE}", ""]
     for req, results in groups(report):
         out += [f"## {req.id} : {req.title}", "",
-                f"{req.label}. {fw.nis2_label(r.id for r in results)}. **{tally(results)}.**", "",
+                (f"{_cap(req.label)}. " if req.label else "") + f"{fw.nis2_label(r.id for r in results)}. **{tally(results)}.**", "",
                 "| Contrôle | Résultat | Constat | Mesure |", "| --- | --- | --- | --- |"]
         out += [f"| {r.id} : {_cell(r.title)} | {STATUS_LABEL[r.status]}{' (accepté)' if r.accepted else ''} "
                 f"| {_cell(r.evidence)} | {_cell(r.accepted or r.spec.fix) if r.status in (FAIL, WARN) else ''} |"
@@ -119,9 +124,9 @@ def coverage_markdown(level: int = 1) -> str:
     out = [f"{h} Couverture de {fw.NAME} par HardAudit", "", _coverage_line(), "", f"> {fw.NOTICE}", "",
            f"Source : {fw.SOURCE}", ""]
     for status in fw.COVERAGE:
-        out += [f"{h}# {fw.COVERAGE[status]}", "", "| Exigence | Niveau | Sujet | Contrôles | Ce qu'il faut savoir |",
+        out += [f"{h}# {fw.COVERAGE[status]}", "", "| Exigence | Mesure clé | Sujet | Contrôles | Ce qu'il faut savoir |",
                 "| --- | --- | --- | --- | --- |"]
-        out += [f"| {q.id} | {q.label} | {_cell(q.title)} | {', '.join(fw.checks_for(q.id))} | {_cell(q.note)} |"
+        out += [f"| {q.id} | {q.key} | {_cell(q.title)} | {', '.join(fw.checks_for(q.id))} | {_cell(q.note)} |"
                 for q in fw.REQUIREMENTS if q.coverage == status] + [""]
     out += [f"{h}# Article 21, paragraphe 2, de la directive NIS2", "", "| Point | Mesure | Couverture | Ce qu'il faut savoir |",
             "| --- | --- | --- | --- |"]
@@ -133,7 +138,8 @@ def coverage_markdown(level: int = 1) -> str:
 
 def _page(title: str, body: str) -> str:
     return (f"<!DOCTYPE html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
-            f"content=\"width=device-width, initial-scale=1\"><title>{html.escape(title)}</title><style>{_CSS}</style>"
+            f"content=\"width=device-width, initial-scale=1\"><title>{html.escape(title)}</title><style>{_CSS}"
+            f"td.ref:first-child{{white-space:nowrap}}</style>"
             f"</head><body><main>{body}</main></body></html>")
 
 
@@ -149,11 +155,11 @@ def _coverage_body() -> str:
     parts.append(f"</div></section><p class=\"meta\">{e(fw.NOTICE)}</p>")
     for status, label in fw.COVERAGE.items():
         rows = "".join(
-            f"<tr><td class=\"ref\">{q.id}</td><td>{e(q.label)}</td><td>{e(q.title)}"
+            f"<tr><td class=\"ref\">{q.id}</td><td>{e(q.key)}</td><td>{e(q.title)}"
             + (f"<br><span class=\"meta\">{e(q.note)}</span>" if q.note else "")
             + f"</td><td class=\"ref\">{e(', '.join(fw.checks_for(q.id))) or '-'}</td></tr>"
             for q in fw.REQUIREMENTS if q.coverage == status)
-        parts.append(f"<section><h2>{e(label)}</h2></section><div class=\"scroll\"><table><tr><th>Exigence</th><th>Niveau</th>"
+        parts.append(f"<section><h2>{e(label)}</h2></section><div class=\"scroll\"><table><tr><th>Exigence</th><th>Mesure clé</th>"
                      f"<th>Sujet</th><th>Contrôles</th></tr>{rows}</table></div>")
     rows = "".join(f"<tr><td class=\"ref\">{p.letter})</td><td>{e(p.title)}<br><span class=\"meta\">{e(p.note)}</span></td>"
                    f"<td>{_pill(_COVER_TONE[p.coverage], fw.COVERAGE[p.coverage])}</td></tr>" for p in fw.NIS2)
@@ -188,7 +194,7 @@ def to_html(report: Report) -> str:
                      f"<td>{_pill(_TONE[r.status], STATUS_LABEL[r.status])}</td><td>{detail}</td></tr>")
         parts.append(
             f"<article class=\"item\" style=\"--c:var(--{_TONE[worst]})\"><div class=\"row\"><span class=\"ref\">{req.id}</span>"
-            f"{_pill('skip', req.label)}{_pill('skip', fw.nis2_label(r.id for r in results))}</div><h3>{e(req.title)}</h3>"
+            f"{_pill('skip', _cap(req.label)) if req.label else ''}{_pill('skip', fw.nis2_label(r.id for r in results))}</div><h3>{e(req.title)}</h3>"
             f"<p class=\"meta\">{e(tally(results))}</p><div class=\"scroll\"><table><tr><th>Réf.</th><th>Contrôle</th>"
             f"<th>Résultat</th><th>Constat</th></tr>{rows}</table></div></article>")
     parts.append("<section><h2>Ce que HardAudit vérifie, et ce qu'il ne vérifie pas</h2><p class=\"meta\">"
