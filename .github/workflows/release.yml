@@ -1,0 +1,56 @@
+# Construit hardaudit.exe. Sur un tag vX.Y.Z, publie aussi la version avec le programme joint.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install pytest pyinstaller==6.*
+      - run: python -m pytest -q
+      - run: pyinstaller --onefile --console --name hardaudit --paths . packaging/hardaudit_exe.py
+      # Le programme construit doit donner la bonne version et réussir un vrai audit.
+      - shell: pwsh
+        run: |
+          $expected = python -c "import hardaudit; print('hardaudit ' + hardaudit.__version__)"
+          $got = .\dist\hardaudit.exe --version
+          if ($got -ne $expected) { throw "version $got au lieu de $expected" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and "hardaudit $($env:GITHUB_REF_NAME.TrimStart('v'))" -ne $expected) { throw "le tag ne correspond pas a $expected" }
+          .\dist\hardaudit.exe --profil perso --sans-historique --min-score 0 -o rapport.html
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path rapport.html)) { throw 'audit impossible' }
+          $hash = (Get-FileHash dist\hardaudit.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  hardaudit.exe" | Set-Content dist\hardaudit.exe.sha256 -Encoding ascii
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hardaudit-windows
+          path: dist/
+
+  publish:
+    needs: exe
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hardaudit-windows
+          path: dist
+      # Notes de version : la section du journal des modifications pour ce tag.
+      - run: awk -v v="## ${GITHUB_REF_NAME#v}" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.md > notes.md
+      - run: gh release create "$GITHUB_REF_NAME" dist/hardaudit.exe dist/hardaudit.exe.sha256 --title "HardAudit ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

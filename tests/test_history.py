@@ -34,6 +34,12 @@ def test_two_audits_in_the_same_second_are_both_kept(tmp_path):
     assert a != b and len(history.load(tmp_path, "pc", "perso")) == 2
 
 
+def test_date_alone_is_enough():
+    # Un rapport écrit avec -o par une ancienne version n'a que la date.
+    p = history.point({"date": "2026-12-04", "score": 90})
+    assert p.label == "04/12/2026"
+
+
 def test_missing_directory_gives_empty_history(tmp_path):
     assert history.load(tmp_path / "absent", "pc", "perso") == []
 

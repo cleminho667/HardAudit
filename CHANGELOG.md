@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 0.11.0
+
+- **Vue de parc** : `--parc DOSSIER -o parc.html` réunit les rapports JSON de plusieurs
+  machines. Les moins bien notées sont en haut, avec leur évolution, puis viennent les
+  échecs les plus répandus et le détail de chaque machine. Aussi dans le terminal sans `-o`.
+
+- `hardaudit.exe` : programme Windows autonome, sans Python, construit et essayé par la CI
+  puis joint à chaque version publiée avec son empreinte SHA-256.
+- Correction : un rapport JSON écrit avec `-o` contient maintenant l'heure, et un ancien
+  rapport qui n'a que la date est accepté partout.
+
 ## 0.10.0
 
 - **Risques acceptés** : un fichier d'exceptions (`--exceptions`, ou `exceptions.json`

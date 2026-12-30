@@ -31,5 +31,7 @@ jobs:
         if: runner.os == 'Windows'
       - run: python -m hardaudit --min-score 0 --corrections corrections.sh -o audit.json
         if: runner.os != 'Windows'
+      # Vue de parc à partir du vrai rapport de cette machine.
+      - run: python -m hardaudit --parc . -o parc.html
       - run: sh corrections.sh --simulation
         if: runner.os != 'Windows'

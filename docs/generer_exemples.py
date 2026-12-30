@@ -12,6 +12,7 @@ Rien n'est lu ni modifié sur la machine qui lance le script.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import struct
@@ -25,9 +26,9 @@ sys.path.insert(0, str(DOCS.parent))
 
 from datetime import datetime  # noqa: E402
 
-from hardaudit import history, linux, profiles, remediation, software, windows  # noqa: E402
+from hardaudit import fleet, history, linux, profiles, remediation, software, windows  # noqa: E402
 from hardaudit.core import run_checks  # noqa: E402
-from hardaudit.report import to_html, to_markdown  # noqa: E402
+from hardaudit.report import to_html, to_json, to_markdown  # noqa: E402
 
 DATE = "2026-12-04"
 
@@ -204,6 +205,36 @@ def windows_example() -> None:
         windows._ps = original
 
 
+def fleet_example() -> None:
+    """Parc simulé de cinq postes : quelques réponses changées par machine."""
+    changes = {   # machine -> (réponses modifiées, scores des audits précédents)
+        "pc-accueil": ({"WIN-NET-01": "Public", "WIN-AV-03": "21", "WIN-PATCH-01": "140", "WIN-DATA-01": "Off"}, (71, 68)),
+        "pc-compta": ({"WIN-DATA-01": "Off", "WIN-NET-02": "True"}, (70, 74, 74)),
+        "pc-atelier": ({"WIN-DATA-01": "Off", "WIN-AUTH-01": "0"}, (90,)),
+        "portable-direction": ({"WIN-DATA-01": "Off"}, (62, 75, 83)),
+        "pc-technique": ({"WIN-NET-04": "0", "WIN-LOG-01": "1", "WIN-SYS-04": "255"}, (84, 90, 93)),
+    }
+    original = windows._ps
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            for host, (answers, past) in changes.items():
+                by_command = {cmd: {**WINDOWS_ANSWERS, **answers}[spec.id] for spec, cmd, _ in windows._CHECKS
+                              if spec.id in WINDOWS_ANSWERS}
+                windows._ps = lambda command: NET_ACCOUNTS if command == "net accounts" else by_command.get(command)
+                report = run_checks(windows.checks(), "Windows 11 (réponses simulées)", host, date=DATE)
+                data = json.loads(to_json(report))
+                for i, score in enumerate((*past, report.score)):
+                    month = 12 - (len(past) - i)
+                    old = {**data, "score": score, "time": f"2026-{month:02}-04T09:00:00"}
+                    (Path(tmp) / f"{host}-{i}.json").write_text(json.dumps(old), encoding="utf-8")
+        finally:
+            windows._ps = original
+        machines, _ = fleet.load(Path(tmp))
+    (DOCS / "exemple-parc.html").write_text(fleet.to_html(machines, datetime(2026, 12, 4, 21, 30)), encoding="utf-8")
+    print(f"Parc : {len(machines)} machines")
+
+
 if __name__ == "__main__":
+    fleet_example()
     linux_example()
     windows_example()

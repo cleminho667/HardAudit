@@ -51,7 +51,8 @@ class Point:
 
     @property
     def label(self) -> str:
-        return self.when.strftime("%d/%m/%Y %H:%M")
+        # Un rapport écrit avec -o avant la 0.11.0 n'a pas d'heure.
+        return self.when.strftime("%d/%m/%Y" if (self.when.hour, self.when.minute) == (0, 0) else "%d/%m/%Y %H:%M")
 
 
 def _safe(text: str) -> str:
@@ -75,8 +76,10 @@ def save(report: Report, directory: Path, when: datetime) -> Path:
 
 def _when(data: dict) -> datetime | None:
     for value in (data.get("time"), data.get("date")):
+        if not value:
+            continue
         try:
-            return datetime.fromisoformat(value) if value else None
+            return datetime.fromisoformat(value)
         except (TypeError, ValueError):
             continue
     return None

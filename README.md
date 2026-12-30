@@ -28,6 +28,15 @@ correction** que tu relis puis lances toi-même (voir plus bas).
 
 ## Démarrage rapide
 
+**Sans Python, sous Windows** : télécharge `hardaudit.exe` dans la
+[dernière version publiée](https://github.com/cleminho667/HardAudit/releases/latest), puis
+lance-le depuis un terminal ouvert en administrateur (`.\hardaudit.exe --profil perso`). Il
+prend les mêmes options que toutes les commandes ci-dessous. Il n'est pas signé, donc
+SmartScreen prévient au premier lancement : compare son empreinte avec le fichier
+`hardaudit.exe.sha256` publié à côté (`Get-FileHash .\hardaudit.exe`).
+
+**Avec Python** :
+
 Python 3.10 ou plus récent, aucune dépendance.
 
 ```bash
@@ -52,6 +61,7 @@ sans ça, certains contrôles ne peuvent pas lire leur valeur et sont marqués
 | Préparer un script de correction à relire | `python -m hardaudit --corrections corrections.ps1` (Linux : `corrections.sh`) |
 | Mesurer les progrès après correction | automatique (historique), ou `python -m hardaudit --compare avant.json` |
 | Chercher aussi les logiciels pas à jour (réseau) | `python -m hardaudit --logiciels` |
+| Réunir plusieurs machines sur une page | `python -m hardaudit --parc rapports/ -o parc.html` |
 | Documenter les risques acceptés | `python -m hardaudit --modele-exceptions exceptions.json` |
 | Voir l'évolution du score | `python -m hardaudit --historique --profil perso` |
 | Comprendre un contrôle | `python -m hardaudit --explain WIN-NET-02` |
@@ -198,6 +208,22 @@ comparés, puisque les scores de deux profils ne se lisent pas sur la même éch
 Écrire dans ce dossier est la seule écriture de l'outil hors des fichiers que tu
 demandes ; le système audité n'est jamais modifié.
 
+## Vue de parc
+
+Pour plusieurs machines : chacune enregistre son audit en JSON (`-o poste.json`), tu
+rassembles les fichiers dans un dossier, et `--parc` en fait une page.
+
+```bash
+python -m hardaudit --parc rapports/ -o parc.html
+```
+
+La page classe les machines de la moins bien notée à la mieux notée, avec l'évolution de
+chacune, puis les échecs les plus répandus, donc ceux qu'il faut corriger d'abord.
+Plusieurs rapports d'une même machine donnent sa courbe. Un audit de plus de 30 jours est
+signalé. HardAudit ne se connecte à aucune machine : la collecte des fichiers reste à ta
+charge, et cette page liste les faiblesses du parc, donc elle ne se partage pas.
+Exemple simulé : [`docs/exemple-parc.html`](docs/exemple-parc.html).
+
 ## Profils
 
 Les référentiels pensent d'abord au poste d'entreprise. `--profil` adapte les
@@ -291,11 +317,12 @@ hardaudit/
   persistence.py  contrôles de persistance (démarrage, tâches planifiées, services, cron, systemd)
   firewall.py  un port est-il joignable à travers le pare-feu (Windows, ufw)
   software.py  logiciels pas à jour et catalogue CISA KEV (réseau, sur demande)
+  fleet.py     vue de parc (plusieurs rapports JSON sur une page)
   exceptions.py  risques acceptés, avec motif et date de fin
   history.py   historique des audits et évolution du score
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         310 tests
+tests/         317 tests
 ```
 
 Trois choix de conception :

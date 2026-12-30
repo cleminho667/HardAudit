@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, exceptions, history, linux, profiles, remediation, windows
+from . import __version__, exceptions, fleet, history, linux, profiles, remediation, windows
 from .core import FAIL, Spec, compare, run_checks
 from .report import (catalog_markdown, catalog_text, comparison_text, explain,
                      to_html, to_json, to_markdown, to_sarif, to_text)
@@ -60,6 +60,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--logiciels", action="store_true",
                    help="chercher aussi les logiciels pas à jour et les comparer au catalogue CISA des failles "
                         "exploitées (utilise le réseau ; la liste des logiciels n'est pas envoyée à la CISA)")
+    p.add_argument("--parc", type=Path, metavar="DOSSIER",
+                   help="réunir les rapports JSON de plusieurs machines sur une page (avec -o parc.html, "
+                        "sinon dans le terminal), sans lancer d'audit")
     p.add_argument("--exceptions", type=Path, metavar="FICHIER",
                    help=f"risques acceptés, avec motif et date de fin (défaut : {exceptions.default_path()} s'il existe)")
     p.add_argument("--modele-exceptions", type=Path, metavar="FICHIER",
@@ -72,6 +75,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--doc", action="store_true", help="générer le guide Markdown de tous les contrôles")
     p.add_argument("--version", action="version", version=f"hardaudit {__version__}")
     return p
+
+
+def _fleet(args: argparse.Namespace) -> int:
+    fmt = args.format or (EXT_FORMAT.get(args.output.suffix.lower()) if args.output else "text")
+    if fmt not in ("html", "text"):
+        print("La vue de parc s'écrit en .html ou en .txt.", file=sys.stderr)
+        return 2
+    if not args.parc.is_dir():
+        print(f"Dossier introuvable : {args.parc}", file=sys.stderr)
+        return 2
+    machines, ignored = fleet.load(args.parc)
+    if ignored:
+        print(f"{len(ignored)} fichier(s) ignoré(s), pas des rapports hardaudit : {', '.join(ignored[:5])}", file=sys.stderr)
+    if not machines:
+        print(f"Aucun rapport JSON de hardaudit dans {args.parc}.", file=sys.stderr)
+        return 2
+    now = datetime.now()
+    text = fleet.to_html(machines, now) if fmt == "html" else fleet.to_text(machines, now)
+    if args.output:
+        _write(args.output, text)
+        print(f"Vue de parc écrite dans {args.output} ({len(machines)} machine(s))")
+    else:
+        print(text)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -102,6 +129,9 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
         print(f"Contrôle inconnu : {args.explain}. Utilise --list pour voir les références.", file=sys.stderr)
         return 2
+
+    if args.parc:
+        return _fleet(args)
 
     if system not in catalogs:
         print(f"Système non pris en charge : {system}", file=sys.stderr)
@@ -164,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     report = run_checks(profiles.apply(checks, profile), system=f"{system} {platform.release()}",
                         hostname=hostname, date=now.date().isoformat(), workers=workers,
                         profile=profile.name)
+    report.time = now.isoformat(timespec="seconds")
     exceptions.apply(report, waivers, now.date())
 
     # Historique : seulement pour un audit de cette machine (--root vise un autre disque).

@@ -108,6 +108,7 @@ class Report:
     date: str = ""
     results: list[Result] = field(default_factory=list)
     profile: str = "entreprise"
+    time: str = ""   # date et heure ISO, pour ordonner deux audits du même jour
 
     def by_status(self, status: str) -> list[Result]:
         return [r for r in self.results if r.status == status]
@@ -154,6 +155,7 @@ class Report:
             "system": self.system,
             "hostname": self.hostname,
             "date": self.date,
+            **({"time": self.time} if self.time else {}),
             "profile": self.profile,
             "score": self.score,
             "counts": self.counts,
