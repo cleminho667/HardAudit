@@ -145,7 +145,7 @@ def apt_index_age(directory: Path = APT_LISTS) -> int | None:
         times = [p.stat().st_mtime for p in directory.iterdir() if p.is_file() and "_" in p.name]
     except OSError:
         return None
-    return int((time.time() - max(times)) // 86400) if times else None
+    return max(0, int((time.time() - max(times)) // 86400)) if times else None   # horloges décalées : jamais négatif
 
 
 def linux_updates() -> list[Update] | str:
