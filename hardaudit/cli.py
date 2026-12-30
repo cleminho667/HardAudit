@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, exceptions, fleet, history, linux, profiles, remediation, windows
+from . import __version__, exceptions, fleet, framework_report, history, linux, profiles, remediation, windows
 from .core import FAIL, Spec, compare, run_checks
 from .report import (catalog_markdown, catalog_text, comparison_text, explain,
                      to_html, to_json, to_markdown, to_sarif, to_text)
@@ -63,6 +63,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--parc", type=Path, metavar="DOSSIER",
                    help="réunir les rapports JSON de plusieurs machines sur une page (avec -o parc.html, "
                         "sinon dans le terminal), sans lancer d'audit")
+    p.add_argument("--referentiel", choices=("cyberfundamentals",),
+                   help="ranger le rapport par exigence du référentiel belge CyberFundamentals (CCB) au lieu de par "
+                        "contrôle, avec la couverture (formats text, md, html, json)")
+    p.add_argument("--couverture", action="store_true",
+                   help="afficher les exigences CyberFundamentals et NIS2 que HardAudit vérifie, vérifie en partie ou "
+                        "ne vérifie pas (avec -o couverture.html ou .md), sans lancer d'audit")
     p.add_argument("--exceptions", type=Path, metavar="FICHIER",
                    help=f"risques acceptés, avec motif et date de fin (défaut : {exceptions.default_path()} s'il existe)")
     p.add_argument("--modele-exceptions", type=Path, metavar="FICHIER",
@@ -101,6 +107,21 @@ def _fleet(args: argparse.Namespace) -> int:
     return 0
 
 
+def _coverage(args: argparse.Namespace) -> int:
+    fmt = args.format or (EXT_FORMAT.get(args.output.suffix.lower(), "text") if args.output else "text")
+    render = {"text": framework_report.coverage_text, "md": framework_report.coverage_markdown,
+              "html": framework_report.coverage_html}.get(fmt)
+    if not render:
+        print("La page de couverture s'écrit en .html, .md ou .txt.", file=sys.stderr)
+        return 2
+    if args.output:
+        _write(args.output, render())
+        print(f"Page de couverture écrite dans {args.output}")
+    else:
+        print(render())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     # Sous Windows, la console n'est pas toujours en UTF-8 : éviter un plantage sur un accent.
@@ -132,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.parc:
         return _fleet(args)
+
+    if args.couverture:
+        return _coverage(args)
 
     if system not in catalogs:
         print(f"Système non pris en charge : {system}", file=sys.stderr)
@@ -167,6 +191,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Un script .{kind} sert à corriger {SCRIPT_SYSTEM[kind]} ; ici, demander un script .{script_kind}.",
                   file=sys.stderr)
             return 2
+
+    if args.referentiel and fmt not in ("text", "md", "html", "json"):
+        print("--referentiel s'écrit en .txt, .md, .html ou .json. En SARIF, les exigences sont déjà jointes à "
+              "chaque contrôle sans cette option.", file=sys.stderr)
+        return 2
 
     if args.modele_exceptions and args.modele_exceptions.exists():
         print(f"{args.modele_exceptions} existe déjà : choisir un autre nom pour ne pas écraser tes exceptions.",
@@ -206,7 +235,10 @@ def main(argv: list[str] | None = None) -> int:
     cmp = compare(old, report) if old is not None else None
     evolution = history.points(past) + [history.current_point(report, now)] if past else []
 
-    if fmt == "text":
+    if args.referentiel:
+        text = {"text": framework_report.to_text, "md": framework_report.to_markdown,
+                "html": framework_report.to_html, "json": framework_report.to_json}[fmt](report)
+    elif fmt == "text":
         text = (to_text(report, verbose=args.verbose) + (comparison_text(cmp, brief) if cmp else "")
                 + history.evolution_text(evolution, profile.label))
     elif fmt == "html":

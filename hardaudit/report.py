@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import json
 
-from . import __version__, profiles, remediation
+from . import __version__, frameworks, profiles, remediation
 from .core import (FAIL, HORIZONS, NA, PASS, SEVERITY, SEVERITY_ORDER, SKIP, WARN, Comparison, Report,
                    Spec, horizon_for)
 
@@ -69,6 +69,8 @@ def to_text(report: Report, verbose: bool = False) -> str:
             if verbose:
                 lines.append(f"         pourquoi : {r.spec.why}")
             lines.append(f"         mesure   : {r.spec.fix}")
+            if verbose:
+                lines.append(f"         exigence : {frameworks.label(r.id)}")
     lines += ["", _summary(report)]
     if report.findings:
         lines += ["", "Plan d'action priorisé :"]
@@ -122,6 +124,7 @@ def explain(spec: Spec) -> str:
         "", "Comment corriger :", f"  {spec.fix}",
         f"  Script de correction (--corrections) : {remediation.describe(spec.id)}",
         "", f"Référence : {spec.reference or 'aucune'}",
+        f"{frameworks.NAME} et NIS2 : {frameworks.label(spec.id)}",
     ]
     adjusted = _profile_lines(spec)
     if adjusted:
@@ -177,8 +180,9 @@ def to_markdown(report: Report, history: list | None = None) -> str:
         out += [f"- {r.id} : {r.evidence}" for r in report.to_review] + [""]
     out += ["## 3. Mesures recommandées", ""]
     if findings:
-        out += ["| Réf. | Mesure | Référence |", "| --- | --- | --- |"]
-        out += [f"| {r.id} | {r.spec.fix} | {r.spec.reference} |" for r in findings]
+        out += [f"| Réf. | Mesure | Référence | {frameworks.NAME} et NIS2 |", "| --- | --- | --- | --- |"]
+        out += [f"| {r.id} | {r.spec.fix} | {r.spec.reference} | {frameworks.label(r.id)} |" for r in findings]
+        out += ["", frameworks.NOTICE]
     else:
         out.append("Aucune mesure nécessaire.")
     out += ["", "## 4. Plan d'action priorisé", "", PLAN_NOTE, ""]
@@ -233,7 +237,8 @@ def catalog_markdown(sections: dict[str, list[Spec]]) -> str:
                     f"- **Pourquoi** : {s.why}",
                     f"- **Correction** : {s.fix}",
                     f"- **Script de correction** : {remediation.describe(s.id)}",
-                    f"- **Référence** : {s.reference}"]
+                    f"- **Référence** : {s.reference}",
+                    f"- **{frameworks.NAME} et NIS2** : {frameworks.label(s.id)}"]
             adjusted = _profile_lines(s)
             if adjusted:
                 out.append("- **Selon le profil** : " + " ; ".join(adjusted))
@@ -374,6 +379,7 @@ def to_html(report: Report, cmp: Comparison | None = None, history: list | None 
             f"<span class=\"pill\" style=\"--c:var(--muted);--b:var(--skip-bg)\">Gravité {SEV_LABEL[r.severity].lower()}</span></div>"
             f"<h3>{e(r.title)}</h3><dl><dt>Constat</dt><dd>{e(r.evidence)}</dd><dt>Risque</dt><dd>{e(r.spec.why)}</dd>"
             f"<dt>Mesure</dt><dd>{e(r.spec.fix)}</dd><dt>Référence</dt><dd>{e(r.spec.reference)}</dd>"
+            f"<dt>Exigences</dt><dd>{e(frameworks.label(r.id))}</dd>"
             + (f"<dt>Note</dt><dd>{e(r.note)}</dd>" if r.note else "") + "</dl></article>")
 
     if report.accepted:
@@ -384,7 +390,8 @@ def to_html(report: Report, cmp: Comparison | None = None, history: list | None 
             f"<span class=\"pill\" style=\"--c:var(--skip);--b:var(--skip-bg)\">Accepté</span>"
             f"<span class=\"pill\" style=\"--c:var(--muted);--b:var(--skip-bg)\">{STATUS_LABEL[r.status]}, gravité "
             f"{SEV_LABEL[r.severity].lower()}</span></div><h3>{e(r.title)}</h3><dl><dt>Constat</dt><dd>{e(r.evidence)}</dd>"
-            f"<dt>Motif</dt><dd>{e(r.accepted)}</dd></dl></article>")
+            f"<dt>Motif</dt><dd>{e(r.accepted)}</dd>"
+            f"<dt>Exigences</dt><dd>{e(frameworks.label(r.id))}</dd></dl></article>")
 
     for r in report.to_review:
         parts.append(
@@ -404,15 +411,15 @@ def to_html(report: Report, cmp: Comparison | None = None, history: list | None 
     parts.append("</div>")
 
     parts.append("<section><h2>Tous les contrôles</h2></section><div class=\"scroll\"><table>"
-                 "<tr><th>Réf.</th><th>Contrôle</th><th>Gravité</th><th>Résultat</th><th>Constat</th></tr>")
+                 "<tr><th>Réf.</th><th>Contrôle</th><th>Gravité</th><th>Résultat</th><th>Constat</th><th>Exigences</th></tr>")
     order = {s: i for i, s in enumerate(SEVERITY_ORDER)}
     for r in sorted(report.results, key=lambda r: (r.category, order[r.severity], r.id)):
         tone = _TONE[r.status]
         parts.append(f"<tr><td class=\"ref\">{e(r.id)}</td><td>{e(r.title)}</td><td>{SEV_LABEL[r.severity]}</td>"
                      f"<td><span class=\"pill\" style=\"--c:var(--{tone});--b:var(--{tone}-bg)\">{STATUS_LABEL[r.status]}</span></td>"
-                     f"<td>{e(r.evidence)}</td></tr>")
+                     f"<td>{e(r.evidence)}</td><td class=\"ref\">{e(frameworks.label(r.id))}</td></tr>")
     parts.append("</table></div><footer>Généré par hardaudit. Le score pondère chaque contrôle par sa gravité ; "
-                 "les contrôles non vérifiables n'entrent pas dans le calcul.</footer></main></body></html>")
+                 f"les contrôles non vérifiables n'entrent pas dans le calcul. {e(frameworks.NOTICE)}</footer></main></body></html>")
     return "".join(parts)
 
 
@@ -437,7 +444,14 @@ def to_sarif(report: Report) -> str:
             "help": {"text": f"{r.spec.fix} (Référence : {r.spec.reference or 'aucune'})"},
             "defaultConfiguration": {"level": "error" if r.severity in ("critique", "elevee") else "warning"},
             "properties": {"category": r.category, "severity": r.severity,
-                           "security-severity": _SECURITY_SEVERITY[r.severity], "tags": ["security", r.category]},
+                           "security-severity": _SECURITY_SEVERITY[r.severity], "tags": ["security", r.category],
+                           "cyberfundamentals": list(frameworks.requirements_for(r.id)),
+                           "nis2": [f"21.2.{letter}" for letter in frameworks.nis2_for(r.id)]},
+            "relationships": [
+                {"target": {"id": taxon, "toolComponent": {"name": name}}, "kinds": ["relevant"]}
+                for name, taxa in ((frameworks.NAME, frameworks.requirements_for(r.id)),
+                                   ("NIS2", [f"21.2.{letter}" for letter in frameworks.nis2_for(r.id)]))
+                for taxon in taxa],
         })
     results = [{
         "ruleId": r.id,
@@ -455,6 +469,13 @@ def to_sarif(report: Report) -> str:
         "runs": [{
             "tool": {"driver": {"name": "hardaudit", "version": __version__,
                                 "informationUri": "https://github.com/cleminho667/HardAudit", "rules": rules}},
+            "taxonomies": [
+                {"name": frameworks.NAME, "organization": "Centre pour la Cybersécurité Belgique (CCB)",
+                 "informationUri": frameworks.URL, "shortDescription": {"text": frameworks.NOTICE},
+                 "taxa": [{"id": q.id, "shortDescription": {"text": q.title}} for q in frameworks.REQUIREMENTS]},
+                {"name": "NIS2", "organization": "Union européenne", "informationUri": frameworks.NIS2_URL,
+                 "taxa": [{"id": f"21.2.{p.letter}", "shortDescription": {"text": p.title}} for p in frameworks.NIS2]},
+            ],
             "invocations": [{"executionSuccessful": True}],
             "results": results,
             "properties": {"hostname": report.hostname, "system": report.system, "date": report.date,
