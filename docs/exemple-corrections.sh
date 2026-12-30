@@ -1,6 +1,6 @@
 #!/bin/sh
 # Script de correction HardAudit pour serveur-demo
-# Généré le 2026-12-04 par hardaudit 0.7.0 (profil serveur, score 15/100).
+# Généré le 2026-12-04 par hardaudit 0.11.0 (profil serveur, score 15/100).
 #
 # HardAudit n'a rien modifié sur cette machine : ce script ne fait rien tant qu'on ne le lance pas.
 # Relire chaque mesure avant de lancer. Chaque mesure prête demande une confirmation (o/N) ;
@@ -232,8 +232,8 @@ FIN
 # ----------------------------------------------------------------------------------------------
 # AUTH-06 : Aucun compte utilisateur inactif
 # À surveiller, gravité élevée, à traiter en 0-6 mois.
-# Constat : Comptes inutilisés depuis plus de 90 jours : clem (dernière connexion il y a 367 j), invite
-#           (jamais connecté, compte de 1791 j), stagiaire (jamais connecté, compte de 1991 j)
+# Constat : Comptes inutilisés depuis plus de 90 jours : clem (dernière connexion il y a 393 j), invite
+#           (jamais connecté, compte de 1817 j), stagiaire (jamais connecté, compte de 2017 j)
 # Pourquoi : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot
 #            de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte
 #            d'entrée discrète.

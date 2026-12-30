@@ -13,8 +13,10 @@ import subprocess
 from functools import partial
 from typing import Callable
 
+from . import software
 from .common import describe_program, judge_inactive, judge_listeners, split_command_line
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
+from .firewall import WINDOWS_PS, Owner, WindowsFirewall
 from .persistence import (SERVICES_PS, STARTUP_PS, TASKS_PS, judge_services_windows, judge_startup_windows,
                           judge_tasks_windows)
 
@@ -81,11 +83,51 @@ def max_days(label: str, ok: int, warn: int) -> Callable[[str], Verdict]:
     return judge
 
 
+_EXCLUSION_KIND = {"dossier": "dossier", "processus": "processus", "extension": "extension", "ip": "adresse IP"}
+# Extensions de fichiers exécutables : les exclure rend l'antivirus aveugle partout sur le disque.
+_RUNNABLE = {"exe", "dll", "sys", "scr", "com", "msi", "ps1", "bat", "cmd", "vbs", "js", "jse", "vbe", "wsf", "hta",
+             "lnk", "jar", "py", "*"}
+# Programmes de Windows et interpréteurs qui servent à lancer n'importe quoi.
+_LAUNCHERS = {"powershell", "pwsh", "cmd", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "explorer",
+              "svchost", "msbuild", "python", "pythonw", "node", "java", "javaw", "*"}
+# Disque entier, racine des profils, dossiers temporaires ou de téléchargement, dossiers système.
+_BROAD_FOLDER = re.compile(
+    r"(?i)^(\*|[a-z]:|%systemdrive%)?$|^[a-z]:\\(users|windows|windows\\system32|programdata|program files( \(x86\))?)$"
+    r"|^[a-z]:\\users\\[^\\]+(\\appdata(\\(local|roaming))?)?$|\\(temp|tmp|downloads|téléchargements)$"
+    r"|^%(temp|tmp|userprofile|appdata|localappdata|public|programdata|windir|systemroot)%$")
+
+
+def _dangerous_exclusion(kind: str, value: str) -> bool:
+    if kind == "extension":
+        return value.strip().lstrip("*").lstrip(".").lower() in _RUNNABLE | {""}
+    if kind == "processus":
+        return re.sub(r"\.exe$", "", re.split(r"[\\/]", value.strip().lower())[-1]) in _LAUNCHERS
+    if kind == "dossier":
+        return bool(_BROAD_FOLDER.search(re.sub(r"[\\/*]+$", "", value.strip())))
+    return False
+
+
 def judge_exclusions(out: str) -> Verdict:
-    if not out.isdigit():
+    lines = out.splitlines()
+    if not lines or lines[0].strip() != "#exclusions":
         return SKIP, "Lecture des exclusions impossible"
-    n = int(out)
-    return (PASS, "Aucune exclusion de dossier") if n == 0 else (WARN, f"{n} exclusion(s) de dossier à justifier")
+    found = [(kind, value.strip()) for kind, sep, value in (line.partition("\t") for line in lines[1:])
+             if sep and value.strip()]
+    # Sans droits administrateur, Defender répond par une phrase « N/A: … » à la place de la liste.
+    if any(value.upper().startswith("N/A") for _, value in found):
+        return SKIP, "Exclusions masquées par Defender : relancer en administrateur"
+    if not found:
+        return PASS, "Aucune exclusion (dossiers, processus, extensions, adresses IP)"
+
+    def shown(items: list[tuple[str, str]], limit: int = 8) -> str:
+        more = f" et {len(items) - limit} autre(s)" if len(items) > limit else ""
+        return ", ".join(f"{_EXCLUSION_KIND.get(k, k)} {v}" for k, v in items[:limit]) + more
+    bad = [item for item in found if _dangerous_exclusion(*item)]
+    rest = [item for item in found if item not in bad]
+    if bad:
+        return FAIL, (f"Exclusions trop larges, l'antivirus n'y voit rien : {shown(bad)}"
+                      + (f". Autres exclusions à justifier : {shown(rest)}" if rest else ""))
+    return WARN, f"{len(found)} exclusion(s) à justifier : {shown(rest)}"
 
 
 def judge_rdp(out: str) -> Verdict:
@@ -302,13 +344,31 @@ def parse_listeners_win(out: str) -> dict[tuple[str, int], str] | None:
     return None if parsed is None else parsed[0]
 
 
-def judge_listeners_win(out: str) -> Verdict:
+def _port_owners(sections: dict[str, list[str]]) -> dict[tuple[str, int], list[Owner]]:
+    """(proto, port) -> processus qui le tiennent, avec le chemin complet que citent les règles du pare-feu."""
+    paths = {pid: path.strip() for pid, sep, path in (line.partition("\t") for line in sections.get("chemins", [])) if sep}
+    owners: dict[tuple[str, int], list[Owner]] = {}
+    for line in sections.get("ports", []):
+        r = line.strip().split(";", 5)
+        if len(r) < 2 or not r[1].isdigit():
+            continue
+        pid = r[2] if len(r) > 2 else ""
+        services = tuple(r[4].split(",")) if len(r) > 4 and r[4] else ()
+        owners.setdefault((r[0].lower(), int(r[1])), []).append(
+            Owner("System" if pid == "4" else paths.get(pid, ""), services))
+    return owners
+
+
+def judge_listeners_win(out: str, accepted: dict | None = None) -> Verdict:
     parsed = _parse_listeners(out)
     if parsed is None:
         return SKIP, "Liste des ports en écoute illisible"
     listeners, local_only = parsed
+    sections = _sections(out)
+    fw, owners = WindowsFirewall.parse(sections), _port_owners(sections)
     return judge_listeners(listeners, ignore=_WINDOWS_BASE_PORTS, note=" (hors socle Windows 135/139/445)",
-                           routine=_usual_windows_port,
+                           routine=_usual_windows_port, accepted=accepted,
+                           exposure=(lambda p: fw.exposure(p, owners.get(p, []))) if fw else None,
                            hint="Lancer en administrateur pour identifier tous les programmes.",
                            low_priority=local_only,
                            low_note="inscription http.sys limitée à localhost : filtrée sur le nom demandé, "
@@ -370,10 +430,21 @@ _LISTENERS_PS = (
     "| ForEach-Object { 'tcp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }; "
     "Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
     "| ForEach-Object { 'udp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }; "
+    # Chemin complet des programmes, que citent les règles du pare-feu.
+    "'#chemins'; $procs.Values | Where-Object { $_.ExecutablePath } "
+    "| ForEach-Object { [string]$_.ProcessId + [string][char]9 + $_.ExecutablePath }; "
+    + WINDOWS_PS +
     # Ports tenus par System (PID 4) : quels programmes ont inscrit quelles adresses auprès de http.sys.
     # La dernière ligne est une simple chaîne, pour que l'échec éventuel de netsh ne fasse pas
     # échouer tout le contrôle.
     "'#httpsys'; netsh http show servicestate view=requestq verbose=no; '#fin'"
+)
+_EXCLUSIONS_PS = (
+    "$p = Get-MpPreference -ErrorAction Stop; '#exclusions'; $t = [string][char]9; "
+    "$p.ExclusionPath | Where-Object { $_ } | ForEach-Object { 'dossier' + $t + $_ }; "
+    "$p.ExclusionProcess | Where-Object { $_ } | ForEach-Object { 'processus' + $t + $_ }; "
+    "$p.ExclusionExtension | Where-Object { $_ } | ForEach-Object { 'extension' + $t + $_ }; "
+    "$p.ExclusionIpAddress | Where-Object { $_ } | ForEach-Object { 'ip' + $t + $_ }"
 )
 _TS = "HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server"
 S = Spec
@@ -440,11 +511,13 @@ _CHECKS: list[tuple[Spec, str, Callable[[str], Verdict]]] = [
        "Réactiver la protection en temps réel dans Sécurité Windows (ou vérifier l'antivirus tiers).",
        "ISO 27001 A.12.2"),
      "(Get-MpComputerStatus).RealTimeProtectionEnabled", expect_true("RealTimeProtectionEnabled")),
-    (S("WIN-AV-02", "Aucune exclusion antivirus sur un dossier", "Anti-malware", "moyenne",
-       "Un dossier exclu n'est jamais analysé : c'est un angle mort. Les logiciels malveillants cherchent justement à s'y installer ou à en créer un.",
-       "Passer en revue chaque exclusion et supprimer celles qui ne sont pas justifiées.",
-       "Baseline Microsoft"),
-     "@((Get-MpPreference).ExclusionPath | Where-Object {$_}).Count", judge_exclusions),
+    (S("WIN-AV-02", "Aucune exclusion antivirus injustifiée", "Anti-malware", "moyenne",
+       "Ce qui est exclu n'est jamais analysé : c'est un angle mort. Les logiciels malveillants cherchent justement à s'y installer ou à en créer un. "
+       "Un dossier n'est qu'un cas parmi d'autres : exclure un processus ignore tous les fichiers qu'il ouvre, et exclure "
+       "une extension comme .exe aveugle l'antivirus sur tout le disque.",
+       "Passer en revue chaque exclusion nommée dans le constat et supprimer celles qui ne sont pas justifiées.",
+       "Baseline Microsoft ; MITRE ATT&CK T1562.001"),
+     _EXCLUSIONS_PS, judge_exclusions),
     (S("WIN-AV-03", "Signatures antivirus récentes", "Anti-malware", "elevee",
        "L'antivirus reconnaît les menaces grâce à une base de signatures mise à jour plusieurs fois par jour. Une base vieille d'une semaine ne connaît pas les menaces sorties depuis.",
        "Lancer Windows Update ou Update-MpSignature, et vérifier que les mises à jour ne sont pas bloquées.",
@@ -597,9 +670,23 @@ def _run(command: str, judge: Callable[[str], Verdict]) -> Verdict:
     return judge(out)
 
 
+_SOFTWARE = S(
+    "WIN-PATCH-03", "Logiciels installés à jour", "Correctifs", "elevee",
+    "Windows Update ne s'occupe pas de la plupart des logiciels tiers : navigateur, lecteur PDF, archiveur ou VPN en retard "
+    "gardent des failles publiques, parfois déjà exploitées. Ce contrôle liste ceux que winget sait mettre à jour et fait "
+    "remonter les produits présents au catalogue CISA KEV des failles réellement exploitées. Il utilise le réseau, donc "
+    "il ne tourne qu'avec --logiciels.",
+    "Mettre à jour les logiciels nommés, en commençant par ceux du catalogue CISA (winget upgrade --id <identifiant>), "
+    "et désinstaller ceux qui ne servent plus.",
+    "CISA KEV ; CIS Controls 7 ; ISO 27001 A.12.6")
+
+
 def catalog() -> list[Spec]:
-    return [spec for spec, _, _ in _CHECKS]
+    return [spec for spec, _, _ in _CHECKS] + [_SOFTWARE]
 
 
-def checks() -> list[Check]:
-    return [Check(spec, partial(_run, command, judge)) for spec, command, judge in _CHECKS]
+def checks(with_software: bool = False, accepted_ports: dict | None = None) -> list[Check]:
+    def bound(judge: Callable[[str], Verdict]) -> Callable[[str], Verdict]:
+        return partial(judge, accepted=accepted_ports) if judge is judge_listeners_win else judge
+    return ([Check(spec, partial(_run, command, bound(judge))) for spec, command, judge in _CHECKS]
+            + [Check(_SOFTWARE, software.check_windows if with_software else software.not_asked)])

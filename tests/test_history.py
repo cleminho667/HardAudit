@@ -34,6 +34,12 @@ def test_two_audits_in_the_same_second_are_both_kept(tmp_path):
     assert a != b and len(history.load(tmp_path, "pc", "perso")) == 2
 
 
+def test_date_alone_is_enough():
+    # Un rapport écrit avec -o par une ancienne version n'a que la date.
+    p = history.point({"date": "2026-12-04", "score": 90})
+    assert p.label == "04/12/2026"
+
+
 def test_missing_directory_gives_empty_history(tmp_path):
     assert history.load(tmp_path / "absent", "pc", "perso") == []
 
@@ -85,7 +91,7 @@ def test_cli_saves_compares_and_lists(tmp_path, monkeypatch, capsys):
     (root / "etc").mkdir(parents=True)
     (root / "etc/passwd").write_text("root:x:0:0::/root:/bin/bash\ntoor:x:0:0::/:/bin/sh\n")
     real_checks = cli.linux.checks
-    monkeypatch.setattr(cli.linux, "checks", lambda _root: real_checks(root))   # audit « réel » sur un faux système
+    monkeypatch.setattr(cli.linux, "checks", lambda _root, **_options: real_checks(root))   # audit « réel » sur un faux système
     hist = tmp_path / "hist"
 
     cli.main(["--historique-dossier", str(hist), "--profil", "perso"])
@@ -118,7 +124,7 @@ def test_cli_history_can_be_disabled_and_ignores_other_disks(tmp_path, monkeypat
     hist = tmp_path / "hist"
     cli.main(["--root", str(root), "--historique-dossier", str(hist)])          # autre disque
     real_checks = cli.linux.checks
-    monkeypatch.setattr(cli.linux, "checks", lambda _root: real_checks(root))
+    monkeypatch.setattr(cli.linux, "checks", lambda _root, **_options: real_checks(root))
     cli.main(["--sans-historique", "--historique-dossier", str(hist)])
     assert not hist.exists()
 

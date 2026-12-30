@@ -15,6 +15,9 @@ STATUS_LABEL = {PASS: "Conforme", FAIL: "Échec", WARN: "À surveiller", SKIP: "
 PLAN_NOTE = ("Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la gravité fixe "
              "la période des points à surveiller. Dans chaque période, les échecs viennent en premier.")
 
+ACCEPTED_NOTE = ("Écarts connus et acceptés, avec un motif et une date de fin. Ils sortent du plan d'action "
+                 "mais comptent toujours dans le score.")
+
 
 def grade(score: int) -> str:
     """Appréciation en une lettre, pour lire le score d'un coup d'œil."""
@@ -24,6 +27,8 @@ def grade(score: int) -> str:
 def _summary(report: Report) -> str:
     c = report.counts
     text = f"{c[PASS]} conformes, {c[FAIL]} échecs, {c[WARN]} à surveiller, {c[SKIP]} non vérifiables"
+    if report.accepted:
+        text += f", dont {len(report.accepted)} risque(s) accepté(s)"
     return text + (f", {c[NA]} hors profil" if c.get(NA) else "")
 
 
@@ -56,7 +61,11 @@ def to_text(report: Report, verbose: bool = False) -> str:
         lines.append(f"{MARK[r.status]} {r.id}  {r.title}")
         if r.evidence and (r.status != PASS or verbose or r.to_review):
             lines.append(f"         constat  : {r.evidence}")
-        if r.status in (FAIL, WARN):
+        if r.note:
+            lines.append(f"         note     : {r.note}")
+        if r.accepted:
+            lines.append(f"         accepté  : {r.accepted}")
+        elif r.status in (FAIL, WARN):
             if verbose:
                 lines.append(f"         pourquoi : {r.spec.why}")
             lines.append(f"         mesure   : {r.spec.fix}")
@@ -156,9 +165,13 @@ def to_markdown(report: Report, history: list | None = None) -> str:
             out += [f"### {r.id} : {r.title}", "",
                     f"- Gravité : {SEV_LABEL[r.severity]} ({STATUS_LABEL[r.status].lower()})",
                     f"- Constat : {r.evidence}",
-                    f"- Risque : {r.spec.why}", ""]
+                    f"- Risque : {r.spec.why}"] + ([f"- Note : {r.note}"] if r.note else []) + [""]
     else:
         out += ["Aucun écart relevé sur les contrôles exécutés.", ""]
+    if report.accepted:
+        out += ["### Risques acceptés", "", ACCEPTED_NOTE, ""]
+        out += [f"- {r.id} : {r.title} ({STATUS_LABEL[r.status].lower()}, gravité {SEV_LABEL[r.severity].lower()}). "
+                f"Constat : {r.evidence}. Motif : {r.accepted}" for r in report.accepted] + [""]
     if report.to_review:
         out += ["### Points à examiner (sans risque connu)", ""]
         out += [f"- {r.id} : {r.evidence}" for r in report.to_review] + [""]
@@ -173,7 +186,7 @@ def to_markdown(report: Report, history: list | None = None) -> str:
         out.append(f"### {h}")
         out += [f"- [ ] {_plan_entry(r)}" for r in findings if r.horizon == h] or ["- Rien à planifier."]
         out.append("")
-    fails = report.by_status(FAIL)
+    fails = [r for r in findings if r.status == FAIL]
     serious = any(r.severity in ("critique", "elevee") for r in findings)
     if fails:
         verdict = (f"{len(fails)} échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. ")
@@ -360,7 +373,18 @@ def to_html(report: Report, cmp: Comparison | None = None, history: list | None 
             f"<span class=\"pill\" style=\"--c:var(--{tone});--b:var(--{tone}-bg)\">{STATUS_LABEL[r.status]}</span>"
             f"<span class=\"pill\" style=\"--c:var(--muted);--b:var(--skip-bg)\">Gravité {SEV_LABEL[r.severity].lower()}</span></div>"
             f"<h3>{e(r.title)}</h3><dl><dt>Constat</dt><dd>{e(r.evidence)}</dd><dt>Risque</dt><dd>{e(r.spec.why)}</dd>"
-            f"<dt>Mesure</dt><dd>{e(r.spec.fix)}</dd><dt>Référence</dt><dd>{e(r.spec.reference)}</dd></dl></article>")
+            f"<dt>Mesure</dt><dd>{e(r.spec.fix)}</dd><dt>Référence</dt><dd>{e(r.spec.reference)}</dd>"
+            + (f"<dt>Note</dt><dd>{e(r.note)}</dd>" if r.note else "") + "</dl></article>")
+
+    if report.accepted:
+        parts.append(f"<section><h2>Risques acceptés</h2><p class=\"meta\">{ACCEPTED_NOTE}</p></section>")
+    for r in report.accepted:
+        parts.append(
+            f"<article class=\"item\" style=\"--c:var(--skip)\"><div class=\"row\"><span class=\"ref\">{e(r.id)}</span>"
+            f"<span class=\"pill\" style=\"--c:var(--skip);--b:var(--skip-bg)\">Accepté</span>"
+            f"<span class=\"pill\" style=\"--c:var(--muted);--b:var(--skip-bg)\">{STATUS_LABEL[r.status]}, gravité "
+            f"{SEV_LABEL[r.severity].lower()}</span></div><h3>{e(r.title)}</h3><dl><dt>Constat</dt><dd>{e(r.evidence)}</dd>"
+            f"<dt>Motif</dt><dd>{e(r.accepted)}</dd></dl></article>")
 
     for r in report.to_review:
         parts.append(
@@ -401,7 +425,7 @@ _SECURITY_SEVERITY = {"critique": "9.5", "elevee": "8.0", "moyenne": "5.5", "fai
 def to_sarif(report: Report) -> str:
     """Rapport au format SARIF 2.1.0, lu par les outils de suivi de vulnérabilités
     (DefectDojo, visionneuse SARIF de VS Code, etc.). Seuls les écarts deviennent des résultats."""
-    findings = report.findings
+    findings = report.findings + report.accepted
     rules, index = [], {}
     for r in report.results:
         index[r.id] = len(rules)
@@ -423,6 +447,7 @@ def to_sarif(report: Report) -> str:
         "locations": [{"logicalLocations": [{"name": report.hostname, "fullyQualifiedName": f"{report.hostname}/{r.id}",
                                              "kind": "resource"}]}],
         "properties": {"status": r.status, "horizon": r.horizon},
+        **({"suppressions": [{"kind": "external", "status": "accepted", "justification": r.accepted}]} if r.accepted else {}),
     } for r in findings]
     sarif = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",

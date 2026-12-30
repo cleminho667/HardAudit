@@ -19,8 +19,10 @@ from functools import partial
 from pathlib import Path
 from typing import Callable
 
+from . import software
 from .common import describe_program, judge_inactive, judge_listeners
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
+from .firewall import UfwFirewall
 from .persistence import scheduled_linux, startup_linux
 
 # --------------------------------------------------------------------------
@@ -329,11 +331,14 @@ def _usual_linux_port(proto: str, port: int, program: str) -> bool:
     return proto == "udp" and port >= 32768
 
 
-def listening_services(root: Path) -> Verdict:
+def listening_services(root: Path, accepted: dict | None = None) -> Verdict:
     listeners = network_listeners(root)
     if listeners is None:
         return SKIP, "/proc/net illisible (système non démarré ou disque monté ailleurs)"
+    ufw = UfwFirewall.read(root)
     return judge_listeners(listeners, routine=_usual_linux_port,
+                           exposure=(lambda p: ufw.exposure(p, listeners.get(p, ""))) if ufw else None,
+                           accepted=accepted,
                            hint="Lancer avec sudo pour identifier tous les programmes.")
 
 
@@ -625,14 +630,27 @@ _FIREWALL = S("NET-02", "Pare-feu local actif", "Réseau", "elevee",
               "ISO 27001 A.13.1")
 
 
+_SOFTWARE = S("PATCH-02", "Logiciels installés à jour", "Correctifs", "elevee",
+              "Une mise à jour de sécurité en attente est une faille publique que n'importe qui peut lire et utiliser. "
+              "Ce contrôle liste les paquets en retard et fait remonter les produits présents au catalogue CISA KEV des failles "
+              "réellement exploitées. Il utilise le réseau, donc il ne tourne qu'avec --logiciels. Avec apt, la fraîcheur "
+              "de la liste dépend du dernier apt update.",
+              "apt update puis apt upgrade, ou dnf upgrade --security, en commençant par les paquets de sécurité.",
+              "CISA KEV ; CIS Controls 7 ; ISO 27001 A.12.6")
+
+
 def catalog() -> list[Spec]:
-    return [spec for spec, _ in _FILE_CHECKS] + [_FIREWALL]
+    return [spec for spec, _ in _FILE_CHECKS] + [_FIREWALL, _SOFTWARE]
 
 
-def checks(root: str | Path = "/") -> list[Check]:
-    """Contrôles Linux liés à la racine donnée. Le pare-feu n'est testé que sur le système réel."""
+def checks(root: str | Path = "/", with_software: bool = False,
+           accepted_ports: dict | None = None) -> list[Check]:
+    """Contrôles Linux liés à la racine donnée. Le pare-feu et les logiciels ne sont testés
+    que sur le système réel."""
     root = Path(root)
-    out = [Check(spec, partial(fn, root)) for spec, fn in _FILE_CHECKS]
+    out = [Check(spec, partial(fn, root, accepted=accepted_ports) if fn is listening_services else partial(fn, root))
+           for spec, fn in _FILE_CHECKS]
     if root == Path("/"):
         out.append(Check(_FIREWALL, firewall))
+        out.append(Check(_SOFTWARE, software.check_linux if with_software else software.not_asked))
     return out

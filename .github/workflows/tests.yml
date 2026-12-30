@@ -22,6 +22,8 @@ jobs:
       # Exécution réelle sur la machine de CI ; le score n'est pas bloquant.
       - run: python -m hardaudit --verbose --min-score 0
       - run: python -m hardaudit --profil perso --min-score 0 -o audit.sarif
+      # Vrai gestionnaire de paquets et vrai catalogue CISA (réseau).
+      - run: python -m hardaudit --logiciels --verbose --sans-historique --min-score 0
       # Script de correction généré sur la vraie machine de CI, lancé en simulation seulement.
       - run: python -m hardaudit --min-score 0 --corrections corrections.ps1 -o audit.json
         if: runner.os == 'Windows'
@@ -29,5 +31,7 @@ jobs:
         if: runner.os == 'Windows'
       - run: python -m hardaudit --min-score 0 --corrections corrections.sh -o audit.json
         if: runner.os != 'Windows'
+      # Vue de parc à partir du vrai rapport de cette machine.
+      - run: python -m hardaudit --parc . -o parc.html
       - run: sh corrections.sh --simulation
         if: runner.os != 'Windows'

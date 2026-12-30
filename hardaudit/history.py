@@ -26,13 +26,17 @@ from .core import Report
 ENV = "HARDAUDIT_HISTORIQUE"
 
 
+def data_dir() -> Path:
+    """Dossier de données de l'utilisateur : historique et exceptions."""
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        return Path(os.environ["LOCALAPPDATA"]) / "hardaudit"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "hardaudit"
+
+
 def default_dir() -> Path:
     if os.environ.get(ENV):
         return Path(os.environ[ENV])
-    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
-        return Path(os.environ["LOCALAPPDATA"]) / "hardaudit" / "historique"
-    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "hardaudit" / "historique"
+    return data_dir() / "historique"
 
 
 @dataclass(frozen=True)
@@ -47,7 +51,8 @@ class Point:
 
     @property
     def label(self) -> str:
-        return self.when.strftime("%d/%m/%Y %H:%M")
+        # Un rapport écrit avec -o avant la 0.11.0 n'a pas d'heure.
+        return self.when.strftime("%d/%m/%Y" if (self.when.hour, self.when.minute) == (0, 0) else "%d/%m/%Y %H:%M")
 
 
 def _safe(text: str) -> str:
@@ -71,8 +76,10 @@ def save(report: Report, directory: Path, when: datetime) -> Path:
 
 def _when(data: dict) -> datetime | None:
     for value in (data.get("time"), data.get("date")):
+        if not value:
+            continue
         try:
-            return datetime.fromisoformat(value) if value else None
+            return datetime.fromisoformat(value)
         except (TypeError, ValueError):
             continue
     return None

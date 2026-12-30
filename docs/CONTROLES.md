@@ -11,7 +11,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **perso** : PC personnel hors domaine : les stratégies de groupe d'entreprise ne comptent plus, les réglages qui protègent surtout un réseau d'entreprise pèsent moins. 9 contrôle(s) ajusté(s).
 - **serveur** : Machine qui rend des services à d'autres : l'accès distant, les comptes et la journalisation pèsent plus, la navigation web moins. 9 contrôle(s) ajusté(s).
 
-## Linux (25 contrôles)
+## Linux (26 contrôles)
 
 ### Accès distant
 
@@ -102,6 +102,14 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Correction** : Debian/Ubuntu : installer unattended-upgrades. RHEL/Fedora : dnf-automatic.
 - **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.6
+
+#### PATCH-02 : Logiciels installés à jour
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Une mise à jour de sécurité en attente est une faille publique que n'importe qui peut lire et utiliser. Ce contrôle liste les paquets en retard et fait remonter les produits présents au catalogue CISA KEV des failles réellement exploitées. Il utilise le réseau, donc il ne tourne qu'avec --logiciels. Avec apt, la fraîcheur de la liste dépend du dernier apt update.
+- **Correction** : apt update puis apt upgrade, ou dnf upgrade --security, en commençant par les paquets de sécurité.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
+- **Référence** : CISA KEV ; CIS Controls 7 ; ISO 27001 A.12.6
 
 ### Fichiers sensibles
 
@@ -234,7 +242,7 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Script de correction** : commande en commentaire, à adapter et lancer à la main
 - **Référence** : CIS Linux 2.2 ; ISO 27001 A.13.1
 
-## Windows (30 contrôles)
+## Windows (31 contrôles)
 
 ### Accès distant
 
@@ -257,13 +265,13 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.2
 
-#### WIN-AV-02 : Aucune exclusion antivirus sur un dossier
+#### WIN-AV-02 : Aucune exclusion antivirus injustifiée
 
 - **Gravité** : Moyenne (poids 3, horizon 6-12 mois, 0-6 mois en cas d'échec)
-- **Pourquoi** : Un dossier exclu n'est jamais analysé : c'est un angle mort. Les logiciels malveillants cherchent justement à s'y installer ou à en créer un.
-- **Correction** : Passer en revue chaque exclusion et supprimer celles qui ne sont pas justifiées.
+- **Pourquoi** : Ce qui est exclu n'est jamais analysé : c'est un angle mort. Les logiciels malveillants cherchent justement à s'y installer ou à en créer un. Un dossier n'est qu'un cas parmi d'autres : exclure un processus ignore tous les fichiers qu'il ouvre, et exclure une extension comme .exe aveugle l'antivirus sur tout le disque.
+- **Correction** : Passer en revue chaque exclusion nommée dans le constat et supprimer celles qui ne sont pas justifiées.
 - **Script de correction** : commande en commentaire, à adapter et lancer à la main
-- **Référence** : Baseline Microsoft
+- **Référence** : Baseline Microsoft ; MITRE ATT&CK T1562.001
 
 #### WIN-AV-03 : Signatures antivirus récentes
 
@@ -368,6 +376,14 @@ L'option `--profil` adapte les gravités au type de machine. Un contrôle hors p
 - **Correction** : Set-Service wuauserv -StartupType Manual
 - **Script de correction** : appliquée après confirmation
 - **Référence** : ISO 27001 A.12.6
+
+#### WIN-PATCH-03 : Logiciels installés à jour
+
+- **Gravité** : Élevée (poids 6, horizon 0-6 mois)
+- **Pourquoi** : Windows Update ne s'occupe pas de la plupart des logiciels tiers : navigateur, lecteur PDF, archiveur ou VPN en retard gardent des failles publiques, parfois déjà exploitées. Ce contrôle liste ceux que winget sait mettre à jour et fait remonter les produits présents au catalogue CISA KEV des failles réellement exploitées. Il utilise le réseau, donc il ne tourne qu'avec --logiciels.
+- **Correction** : Mettre à jour les logiciels nommés, en commençant par ceux du catalogue CISA (winget upgrade --id <identifiant>), et désinstaller ceux qui ne servent plus.
+- **Script de correction** : commande en commentaire, à adapter et lancer à la main
+- **Référence** : CISA KEV ; CIS Controls 7 ; ISO 27001 A.12.6
 
 ### Données au repos
 

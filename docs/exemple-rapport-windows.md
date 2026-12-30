@@ -6,9 +6,15 @@
 - Date : 2026-12-04
 - Profil : poste d'entreprise (gravités adaptées à ce type de machine, option --profil)
 - Méthode : contrôles automatiques en lecture seule (hardaudit), aucune modification du système.
-- Résultat : **95/100 (niveau A)**, soit 25 contrôles conformes, 1 échecs, 4 points à surveiller, 0 contrôles non vérifiables.
+- Résultat : **91/100 (niveau A)**, soit 25 contrôles conformes, 2 échecs, 4 points à surveiller, 0 contrôles non vérifiables.
 
 ## 2. Risques identifiés
+
+### WIN-PATCH-03 : Logiciels installés à jour
+
+- Gravité : Élevée (échec)
+- Constat : Produits déjà visés par de vraies attaques (catalogue CISA KEV) : 7-Zip 23.01 (x64) (23.01 -> 26.00), CVE-2025-0411. Autres mises à jour : Notepad++ (64-bit x64) (8.6 -> 8.9)
+- Risque : Windows Update ne s'occupe pas de la plupart des logiciels tiers : navigateur, lecteur PDF, archiveur ou VPN en retard gardent des failles publiques, parfois déjà exploitées. Ce contrôle liste ceux que winget sait mettre à jour et fait remonter les produits présents au catalogue CISA KEV des failles réellement exploitées. Il utilise le réseau, donc il ne tourne qu'avec --logiciels.
 
 ### WIN-AUTH-03 : Longueur minimale des mots de passe
 
@@ -42,12 +48,13 @@
 
 ### Points à examiner (sans risque connu)
 
-- WIN-NET-06 : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. À examiner, faible priorité (inscription http.sys limitée à localhost : filtrée sur le nom demandé, pas sur la provenance, donc risque réduit mais pas nul) : MedalEncoder.exe (via http.sys) sur 12665/tcp. 36 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
+- WIN-NET-06 : Aucun service à risque connu. À examiner, joignable à travers le pare-feu (réseau privé) : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. Bloqué par le pare-feu : MedalEncoder.exe (via http.sys) sur 12665/tcp. 36 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
 
 ## 3. Mesures recommandées
 
 | Réf. | Mesure | Référence |
 | --- | --- | --- |
+| WIN-PATCH-03 | Mettre à jour les logiciels nommés, en commençant par ceux du catalogue CISA (winget upgrade --id <identifiant>), et désinstaller ceux qui ne servent plus. | CISA KEV ; CIS Controls 7 ; ISO 27001 A.12.6 |
 | WIN-AUTH-03 | net accounts /minpwlen:12 | CIS Windows 1.1 ; ISO 27001 A.9.4 |
 | WIN-NET-04 | Stratégie : Configuration ordinateur > Modèles d'administration > Réseau > Client DNS > Désactiver la résolution de noms multidiffusion. | Protocole à risque (cours RIA) |
 | WIN-AUTH-06 | Stratégie « Ouverture de session interactive : limite d'inactivité de l'ordinateur » à 900 secondes ou moins. | CIS Windows 2.3.7 |
@@ -59,6 +66,7 @@
 Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la gravité fixe la période des points à surveiller. Dans chaque période, les échecs viennent en premier.
 
 ### 0-6 mois
+- [ ] WIN-PATCH-03 : Logiciels installés à jour (échec, gravité élevée)
 - [ ] WIN-AUTH-03 : Longueur minimale des mots de passe (échec, gravité moyenne)
 
 ### 6-12 mois
@@ -71,7 +79,7 @@ Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la g
 
 ## 5. Conclusion
 
-1 échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. L'option --corrections produit un script qui reprend ces mesures, à relire puis à lancer soi-même. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
+2 échec(s) à corriger en priorité, en commençant par la période 0-6 mois du plan. L'option --corrections produit un script qui reprend ces mesures, à relire puis à lancer soi-même. Un nouvel audit après correction (option --compare) permet de mesurer la progression.
 
 ## 6. Annexes
 
@@ -85,10 +93,10 @@ Tout échec est à traiter dans les six mois, quelle que soit sa gravité ; la g
 - WIN-NET-02 : SMBv1 désactivé. Constat : EnableSMB1Protocol = False
 - WIN-NET-03 : Bureau à distance désactivé ou protégé par NLA. Constat : Bureau à distance désactivé
 - WIN-NET-05 : Pare-feu : connexions entrantes bloquées par défaut. Constat : Entrée bloquée par défaut sur tous les profils
-- WIN-NET-06 : Aucun service à risque en écoute sur le réseau. Constat : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. À examiner, faible priorité (inscription http.sys limitée à localhost : filtrée sur le nom demandé, pas sur la provenance, donc risque réduit mais pas nul) : MedalEncoder.exe (via http.sys) sur 12665/tcp. 36 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
+- WIN-NET-06 : Aucun service à risque en écoute sur le réseau. Constat : Aucun service à risque connu. À examiner, joignable à travers le pare-feu (réseau privé) : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp. Bloqué par le pare-feu : MedalEncoder.exe (via http.sys) sur 12665/tcp. 36 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système (découverte réseau, RPC, ports dynamiques)
 - WIN-NET-07 : Aucun dossier partagé ouvert à tous. Constat : Aucun partage de dossier (hors partages administratifs)
 - WIN-AV-01 : Protection antivirus en temps réel active. Constat : RealTimeProtectionEnabled = True
-- WIN-AV-02 : Aucune exclusion antivirus sur un dossier. Constat : Aucune exclusion de dossier
+- WIN-AV-02 : Aucune exclusion antivirus injustifiée. Constat : Aucune exclusion (dossiers, processus, extensions, adresses IP)
 - WIN-AV-03 : Signatures antivirus récentes. Constat : Âge des signatures : 0 jour(s)
 - WIN-AV-04 : Protection contre les falsifications active. Constat : IsTamperProtected = True
 - WIN-AV-05 : Filtre SmartScreen actif. Constat : SmartScreenEnabled = RequireAdmin

@@ -1,5 +1,56 @@
 # Journal des modifications
 
+## 0.11.0
+
+- **Vue de parc** : `--parc DOSSIER -o parc.html` réunit les rapports JSON de plusieurs
+  machines. Les moins bien notées sont en haut, avec leur évolution, puis viennent les
+  échecs les plus répandus et le détail de chaque machine. Aussi dans le terminal sans `-o`.
+
+- `hardaudit.exe` : programme Windows autonome, sans Python, construit et essayé par la CI
+  puis joint à chaque version publiée avec son empreinte SHA-256.
+- Correction : un rapport JSON écrit avec `-o` contient maintenant l'heure, et un ancien
+  rapport qui n'a que la date est accepté partout.
+
+## 0.10.0
+
+- **Risques acceptés** : un fichier d'exceptions (`--exceptions`, ou `exceptions.json`
+  dans le dossier de données) documente les écarts voulus, avec un motif et une date de
+  fin obligatoires. Ils restent dans le rapport, dans leur section, mais sortent du plan
+  d'action et du code de sortie. Le score ne change pas.
+- Une exception vise un constat exact, ou des ports et leur programme : si autre chose
+  apparaît, l'écart revient. Une exception expirée est signalée.
+- `--modele-exceptions` écrit un fichier prérempli depuis l'audit. En SARIF, un risque
+  accepté devient une « suppression » justifiée.
+- Logiciels : seules les failles des deux dernières années du catalogue CISA font
+  remonter un produit, et les composants (pilotes, runtimes) ne sont plus confondus avec
+  le produit dont ils portent le nom. Constaté sur la machine Windows de la CI.
+
+## 0.9.0
+
+- **Ports croisés avec le pare-feu** (WIN-NET-06, NET-05) : chaque port inhabituel est
+  annoncé « joignable à travers le pare-feu » (avec les types de réseau concernés) ou
+  « bloqué par le pare-feu ». Sous Windows, les règles d'entrée sont lues en entier
+  (programme, service, port, profil, blocages) ; sous Linux, celles d'ufw.
+- Un service à risque que le pare-feu bloque baisse d'un cran : Telnet ou FTP passe
+  d'échec à « à surveiller », un Bureau à distance bloqué n'est plus un écart.
+- Règles illisibles, programme non identifié ou autre pare-feu Linux : le port est jugé
+  comme avant, comme s'il était exposé.
+
+## 0.8.0
+
+- **Logiciels pas à jour** (WIN-PATCH-03, PATCH-02), seulement avec `--logiciels` car
+  c'est le seul contrôle qui utilise le réseau. Il lit `winget upgrade` sous Windows,
+  une simulation `apt-get` ou `dnf check-update` sous Linux, puis fait remonter les
+  produits présents au catalogue CISA KEV des failles réellement exploitées. Le
+  catalogue est téléchargé en entier et comparé sur place. Sans l'option, le contrôle
+  est « non vérifiable » et ne compte pas dans le score.
+- **Exclusions Defender** (WIN-AV-02) : les processus, extensions et adresses IP exclus
+  sont lus aussi, et chaque exclusion est nommée. Une exclusion très large (disque
+  entier, profil utilisateur, Temp, Téléchargements, `.exe`, `powershell.exe`…) devient
+  un échec.
+- Correction : sans droits administrateur, Defender masque la liste, ce qui comptait
+  à tort comme une exclusion. Le contrôle est maintenant « non vérifiable ».
+
 ## 0.7.0
 
 - **Historique des audits** : chaque audit de la machine est enregistré en JSON

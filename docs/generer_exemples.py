@@ -12,11 +12,13 @@ Rien n'est lu ni modifié sur la machine qui lance le script.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import struct
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent
@@ -24,9 +26,9 @@ sys.path.insert(0, str(DOCS.parent))
 
 from datetime import datetime  # noqa: E402
 
-from hardaudit import history, linux, profiles, remediation, windows  # noqa: E402
+from hardaudit import fleet, history, linux, profiles, remediation, software, windows  # noqa: E402
 from hardaudit.core import run_checks  # noqa: E402
-from hardaudit.report import to_html, to_markdown  # noqa: E402
+from hardaudit.report import to_html, to_json, to_markdown  # noqa: E402
 
 DATE = "2026-12-04"
 
@@ -103,6 +105,10 @@ WINDOWS_PORTS = "\n".join(
      "udp;500;3300;svchost.exe;IKEEXT;", "udp;4500;3300;svchost.exe;IKEEXT;",
      "tcp;12665;4;System;;"]
     + [f"udp;{50000 + 7 * i};5000;msedge.exe;;C:\\Program Files\\msedge.exe --type=utility" for i in range(18)]
+    # Pare-feu : Python a reçu son autorisation sur les réseaux privés, le reste est bloqué par défaut
+    + ["#chemins", "4242\tC:\\Users\\demo\\AppData\\Local\\Programs\\Python\\Python312\\pythonw.exe",
+       "#profils", "1\tTrue\t0\tFalse", "2\tTrue\t0\tFalse", "4\tTrue\t0\tFalse",
+       "#regles", "1\t6\t*\tC:\\Users\\demo\\AppData\\Local\\Programs\\Python\\Python312\\pythonw.exe\t\t2"]
     # Port tenu par System : Medal l'a inscrit auprès de http.sys, pour localhost seulement
     + ["#httpsys", "Request queue name: Request queue is unnamed.", "    Processes:",
        r"        ID: 4560, image: C:\Users\demo\AppData\Local\Medal\MedalEncoder.exe",
@@ -157,12 +163,18 @@ WINDOWS_SERVICES = _rows(
 WINDOWS_ANSWERS = {
     "WIN-NET-01": "", "WIN-NET-02": "False", "WIN-NET-03": "1;1", "WIN-NET-04": "", "WIN-NET-05": "",
     "WIN-NET-06": WINDOWS_PORTS, "WIN-NET-07": "#partages", "WIN-AUTH-07": "#comptes",
-    "WIN-AV-01": "True", "WIN-AV-02": "0", "WIN-AV-03": "0", "WIN-AV-04": "True", "WIN-AV-05": "RequireAdmin",
+    "WIN-AV-01": "True", "WIN-AV-02": "#exclusions", "WIN-AV-03": "0", "WIN-AV-04": "True", "WIN-AV-05": "RequireAdmin",
     "WIN-AUTH-01": "1", "WIN-AUTH-02": "False", "WIN-AUTH-05": "1", "WIN-AUTH-06": "",
     "WIN-PATCH-01": "9", "WIN-PATCH-02": "Manual", "WIN-SYS-01": "True", "WIN-SYS-02": "2", "WIN-SYS-03": "Absent",
     "WIN-SYS-04": "", "WIN-DATA-01": "On", "WIN-LOG-01": "",
     "WIN-PERS-01": WINDOWS_STARTUP, "WIN-PERS-02": WINDOWS_TASKS, "WIN-PERS-03": WINDOWS_SERVICES,
 }
+
+
+# --logiciels simulé : deux logiciels en retard, dont un produit du catalogue CISA KEV.
+WINDOWS_UPDATES = [software.Update("7-Zip 23.01 (x64)", "7zip.7zip", "23.01", "26.00"),
+                   software.Update("Notepad++ (64-bit x64)", "Notepad++.Notepad++", "8.6", "8.9")]
+KEV_SAMPLE = [{"cveID": "CVE-2025-0411", "vendorProject": "7-Zip", "product": "7-Zip", "dateAdded": "2025-02-06"}]
 
 
 def windows_example() -> None:
@@ -171,7 +183,11 @@ def windows_example() -> None:
     windows._ps = lambda command: NET_ACCOUNTS if command == "net accounts" else by_command.get(command)
     try:
         for name, suffix in (("entreprise", ""), ("perso", "-perso")):
-            checks = profiles.apply(windows.checks(), profiles.get(name))
+            checks = windows.checks()
+            if not suffix:
+                checks = [replace(c, run=lambda: software.judge(WINDOWS_UPDATES, KEV_SAMPLE))
+                          if c.spec.id == "WIN-PATCH-03" else c for c in checks]
+            checks = profiles.apply(checks, profiles.get(name))
             report = run_checks(checks, "Windows 11 (réponses simulées)", "pc-demo", date=DATE, profile=name)
             # Profil perso : un historique simulé, comme après quelques audits et corrections.
             evolution = [history.Point(datetime(2026, 12, d, h, m), score, fails, warns, "0.4")
@@ -189,6 +205,36 @@ def windows_example() -> None:
         windows._ps = original
 
 
+def fleet_example() -> None:
+    """Parc simulé de cinq postes : quelques réponses changées par machine."""
+    changes = {   # machine -> (réponses modifiées, scores des audits précédents)
+        "pc-accueil": ({"WIN-NET-01": "Public", "WIN-AV-03": "21", "WIN-PATCH-01": "140", "WIN-DATA-01": "Off"}, (71, 68)),
+        "pc-compta": ({"WIN-DATA-01": "Off", "WIN-NET-02": "True"}, (70, 74, 74)),
+        "pc-atelier": ({"WIN-DATA-01": "Off", "WIN-AUTH-01": "0"}, (90,)),
+        "portable-direction": ({"WIN-DATA-01": "Off"}, (62, 75, 83)),
+        "pc-technique": ({"WIN-NET-04": "0", "WIN-LOG-01": "1", "WIN-SYS-04": "255"}, (84, 90, 93)),
+    }
+    original = windows._ps
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            for host, (answers, past) in changes.items():
+                by_command = {cmd: {**WINDOWS_ANSWERS, **answers}[spec.id] for spec, cmd, _ in windows._CHECKS
+                              if spec.id in WINDOWS_ANSWERS}
+                windows._ps = lambda command: NET_ACCOUNTS if command == "net accounts" else by_command.get(command)
+                report = run_checks(windows.checks(), "Windows 11 (réponses simulées)", host, date=DATE)
+                data = json.loads(to_json(report))
+                for i, score in enumerate((*past, report.score)):
+                    month = 12 - (len(past) - i)
+                    old = {**data, "score": score, "time": f"2026-{month:02}-04T09:00:00"}
+                    (Path(tmp) / f"{host}-{i}.json").write_text(json.dumps(old), encoding="utf-8")
+        finally:
+            windows._ps = original
+        machines, _ = fleet.load(Path(tmp))
+    (DOCS / "exemple-parc.html").write_text(fleet.to_html(machines, datetime(2026, 12, 4, 21, 30)), encoding="utf-8")
+    print(f"Parc : {len(machines)} machines")
+
+
 if __name__ == "__main__":
+    fleet_example()
     linux_example()
     windows_example()

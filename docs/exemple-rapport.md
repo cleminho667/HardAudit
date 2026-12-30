@@ -91,7 +91,7 @@
 ### AUTH-06 : Aucun compte utilisateur inactif
 
 - Gravité : Élevée (à surveiller)
-- Constat : Comptes inutilisés depuis plus de 90 jours : clem (dernière connexion il y a 367 j), invite (jamais connecté, compte de 1791 j), stagiaire (jamais connecté, compte de 1991 j)
+- Constat : Comptes inutilisés depuis plus de 90 jours : clem (dernière connexion il y a 393 j), invite (jamais connecté, compte de 1817 j), stagiaire (jamais connecté, compte de 2017 j)
 - Risque : Un compte qui ne sert plus (stagiaire parti, compte de test oublié) garde ses droits et son mot de passe. Personne ne remarquerait qu'il est utilisé par quelqu'un d'autre : c'est une porte d'entrée discrète.
 
 ### AUTH-04 : Pas de sudo sans mot de passe
