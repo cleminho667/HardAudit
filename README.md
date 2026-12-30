@@ -62,6 +62,8 @@ sans ça, certains contrôles ne peuvent pas lire leur valeur et sont marqués
 | Mesurer les progrès après correction | automatique (historique), ou `python -m hardaudit --compare avant.json` |
 | Chercher aussi les logiciels pas à jour (réseau) | `python -m hardaudit --logiciels` |
 | Réunir plusieurs machines sur une page | `python -m hardaudit --parc rapports/ -o parc.html` |
+| Ranger le rapport par exigence CyberFundamentals | `python -m hardaudit --referentiel cyberfundamentals -o cyfun.html` |
+| Voir ce que l'outil couvre de CyberFundamentals et NIS2 | `python -m hardaudit --couverture -o couverture.html` |
 | Documenter les risques acceptés | `python -m hardaudit --modele-exceptions exceptions.json` |
 | Voir l'évolution du score | `python -m hardaudit --historique --profil perso` |
 | Comprendre un contrôle | `python -m hardaudit --explain WIN-NET-02` |
@@ -225,6 +227,31 @@ signalé. HardAudit ne se connecte à aucune machine : la collecte des fichiers 
 charge, et cette page liste les faiblesses du parc, donc elle ne se partage pas.
 Exemple simulé : [`docs/exemple-parc.html`](docs/exemple-parc.html).
 
+## CyberFundamentals et NIS2
+
+Chaque contrôle est relié aux exigences de **CyberFundamentals 2025**, le référentiel du
+Centre pour la Cybersécurité Belgique (CCB), et aux points de l'**article 21, paragraphe 2,
+de la directive NIS2**. Ces références figurent dans les rapports HTML, Markdown, JSON et
+SARIF, avec `--explain`, et dans le terminal avec `--verbose`.
+
+- `--referentiel cyberfundamentals` range le rapport par exigence : « Pare-feu installés,
+  configurés et maintenus : 2 contrôles, 1 OK, 1 en échec ».
+- `--couverture` liste les 218 exigences du référentiel et dit franchement lesquelles
+  HardAudit vérifie sur la machine (2), en partie (22) ou pas du tout (194). C'est normal :
+  l'essentiel porte sur l'organisation (gouvernance, formation, fournisseurs, sauvegardes,
+  incidents), qu'un audit de poste ne voit pas.
+
+Exemples : [`docs/exemple-cyberfundamentals.html`](docs/exemple-cyberfundamentals.html) et
+[`docs/couverture-cyberfundamentals.md`](docs/couverture-cyberfundamentals.md).
+
+**Ce que ça ne dit pas.** Un rapport sans écart ne prouve pas qu'une organisation est
+conforme à CyberFundamentals ou à NIS2. Le rattachement des contrôles aux exigences est fait
+par HardAudit, pas validé par le CCB. Les identifiants viennent du livret officiel
+« Essential » (version 2025-10-01) ; les sujets sont résumés en français, le texte de
+référence reste [celui du CCB](https://cyfun.eu/en/cyberfundamentals-framework-2025). Ce
+livret ne dit pas à quel niveau (Basic, Important, Essential) chaque exigence apparaît :
+seul le niveau des mesures clés est donc affiché.
+
 ## Profils
 
 Les référentiels pensent d'abord au poste d'entreprise. `--profil` adapte les
@@ -320,10 +347,12 @@ hardaudit/
   software.py  logiciels pas à jour et catalogue CISA KEV (réseau, sur demande)
   fleet.py     vue de parc (plusieurs rapports JSON sur une page)
   exceptions.py  risques acceptés, avec motif et date de fin
+  frameworks.py  exigences CyberFundamentals 2025 et article 21 de NIS2, rattachées aux contrôles
+  framework_report.py  rapport par exigence et page de couverture
   history.py   historique des audits et évolution du score
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         318 tests
+tests/         331 tests
 ```
 
 Trois choix de conception :

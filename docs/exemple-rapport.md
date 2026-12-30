@@ -150,31 +150,33 @@
 
 ## 3. Mesures recommandées
 
-| Réf. | Mesure | Référence |
-| --- | --- | --- |
-| AUTH-02 | Supprimer ou renuméroter tout compte UID 0 autre que root, et chercher d'où il vient. | CIS Linux 6.2 |
-| AUTH-03 | Verrouiller le compte (passwd -l <compte>) ou lui définir un mot de passe. | CIS Linux 6.2 |
-| FILE-01 | chmod 640 /etc/shadow, propriétaire root:shadow. | CIS Linux 6.1 |
-| FILE-02 | Retirer le droit d'écriture « autres » : chmod o-w <fichier>. | CIS Linux 6.1 |
-| NET-05 | Le constat nomme le programme derrière chaque port inhabituel. Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
-| NET-06 | Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, en lecture seule si possible, sans no_root_squash. | CIS Linux 2.2 ; ISO 27001 A.13.1 |
-| PATCH-01 | Debian/Ubuntu : installer unattended-upgrades. RHEL/Fedora : dnf-automatic. | ISO 27001 A.12.6 |
-| PERS-02 | Examiner la tâche (crontab -l -u <compte>, /etc/cron.d), la retirer si elle n'est pas reconnue, et retirer le droit d'écriture « autres » sur les scripts lancés par root (chmod o-w <script>). | MITRE ATT&CK T1053.003 ; CIS Linux 5.1 |
-| SSH-01 | Dans /etc/ssh/sshd_config : PermitRootLogin no, puis recharger sshd. | CIS Linux 5.2 ; ISO 27001 A.9 |
-| SSH-02 | Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no. | CIS Linux 5.2 |
-| KERN-01 | sysctl -w kernel.randomize_va_space=2 et le fixer dans /etc/sysctl.d/. | CIS Linux 1.5 |
-| NET-03 | sysctl -w net.ipv4.conf.all.accept_redirects=0. | CIS Linux 3.2 |
-| NET-04 | sysctl -w net.ipv4.tcp_syncookies=1. | CIS Linux 3.2 |
-| AUTH-06 | Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd. | CIS Linux 5.4.1 ; ISO 27001 A.9.2.6 |
-| AUTH-04 | Retirer NOPASSWD des règles sudoers qui n'en ont pas un besoin justifié. | Principe du moindre privilège (LAA module 1) |
-| LOG-01 | Installer et activer auditd. | ISO 27001 A.12.4 |
-| SSH-03 | Dans /etc/ssh/sshd_config : MaxAuthTries 4. | CIS Linux 5.2 |
-| AUTH-01 | Dans /etc/login.defs : PASS_MAX_DAYS 365 (ou moins selon la politique). | ISO 27001 A.9.4 |
-| AUTH-05 | Dans /etc/login.defs : UMASK 027. | CIS Linux 5.4 |
-| FILE-03 | Monter /tmp sur une partition ou un tmpfs avec les options nosuid,nodev. | CIS Linux 1.1 |
-| KERN-02 | sysctl -w kernel.dmesg_restrict=1. | CIS Linux 1.5 |
-| KERN-03 | sysctl -w fs.suid_dumpable=0. | CIS Linux 1.5 |
-| NET-01 | sysctl -w net.ipv4.ip_forward=0 (sauf besoin justifié). | CIS Linux 3.1 |
+| Réf. | Mesure | Référence | CyberFundamentals 2025 et NIS2 |
+| --- | --- | --- | --- |
+| AUTH-02 | Supprimer ou renuméroter tout compte UID 0 autre que root, et chercher d'où il vient. | CIS Linux 6.2 | CyFun PR.AA-01.1, PR.AA-05.3 ; NIS2 art. 21.2 g), i) |
+| AUTH-03 | Verrouiller le compte (passwd -l <compte>) ou lui définir un mot de passe. | CIS Linux 6.2 | CyFun PR.AA-01.1 ; NIS2 art. 21.2 g), i) |
+| FILE-01 | chmod 640 /etc/shadow, propriétaire root:shadow. | CIS Linux 6.1 | CyFun PR.AA-01.1, PR.AA-05.3 ; NIS2 art. 21.2 g), i) |
+| FILE-02 | Retirer le droit d'écriture « autres » : chmod o-w <fichier>. | CIS Linux 6.1 | CyFun PR.AA-05.3 ; NIS2 art. 21.2 g), i) |
+| NET-05 | Le constat nomme le programme derrière chaque port inhabituel. Arrêter et désactiver les services inutiles (systemctl disable --now <service>), ou les faire écouter sur 127.0.0.1 seulement. Remplacer Telnet/FTP par SSH/SFTP. | CIS Linux 2.2 ; ISO 27001 A.13.1 | CyFun PR.PS-01.3 ; NIS2 art. 21.2 e), g) |
+| NET-06 | Samba : guest ok = no et valid users = <comptes>. NFS : limiter chaque export à des adresses précises, en lecture seule si possible, sans no_root_squash. | CIS Linux 2.2 ; ISO 27001 A.13.1 | CyFun PR.AA-05.1, PR.AA-05.3 ; NIS2 art. 21.2 g), i) |
+| PATCH-01 | Debian/Ubuntu : installer unattended-upgrades. RHEL/Fedora : dnf-automatic. | ISO 27001 A.12.6 | CyFun ID.AM-08.2 ; NIS2 art. 21.2 e), g) |
+| PERS-02 | Examiner la tâche (crontab -l -u <compte>, /etc/cron.d), la retirer si elle n'est pas reconnue, et retirer le droit d'écriture « autres » sur les scripts lancés par root (chmod o-w <script>). | MITRE ATT&CK T1053.003 ; CIS Linux 5.1 | CyFun PR.PS-05.2, DE.CM-09.1 ; NIS2 art. 21.2 g) |
+| SSH-01 | Dans /etc/ssh/sshd_config : PermitRootLogin no, puis recharger sshd. | CIS Linux 5.2 ; ISO 27001 A.9 | CyFun PR.AA-03.3, PR.AA-05.3 ; NIS2 art. 21.2 g), i) |
+| SSH-02 | Déployer des clés SSH, vérifier qu'elles fonctionnent, puis PasswordAuthentication no. | CIS Linux 5.2 | CyFun PR.AA-01.1, PR.AA-03.3 ; NIS2 art. 21.2 g), i) |
+| KERN-01 | sysctl -w kernel.randomize_va_space=2 et le fixer dans /etc/sysctl.d/. | CIS Linux 1.5 | CyFun PR.PS-01.1 ; NIS2 art. 21.2 e), g) |
+| NET-03 | sysctl -w net.ipv4.conf.all.accept_redirects=0. | CIS Linux 3.2 | CyFun PR.PS-01.3 ; NIS2 art. 21.2 e), g) |
+| NET-04 | sysctl -w net.ipv4.tcp_syncookies=1. | CIS Linux 3.2 | CyFun PR.DS-10.1 ; NIS2 art. 21.2 e), g) |
+| AUTH-06 | Verrouiller les comptes inutilisés (usermod -L <compte>) ou les supprimer, et fixer INACTIVE dans /etc/default/useradd. | CIS Linux 5.4.1 ; ISO 27001 A.9.2.6 | CyFun PR.AA-01.1, PR.AA-01.3 ; NIS2 art. 21.2 g), i) |
+| AUTH-04 | Retirer NOPASSWD des règles sudoers qui n'en ont pas un besoin justifié. | Principe du moindre privilège (LAA module 1) | CyFun PR.AA-05.3 ; NIS2 art. 21.2 g), i) |
+| LOG-01 | Installer et activer auditd. | ISO 27001 A.12.4 | CyFun PR.PS-04.1, DE.CM-09.1 ; NIS2 art. 21.2 b) |
+| SSH-03 | Dans /etc/ssh/sshd_config : MaxAuthTries 4. | CIS Linux 5.2 | CyFun PR.AA-03.3, PR.AA-01.5 ; NIS2 art. 21.2 g), i) |
+| AUTH-01 | Dans /etc/login.defs : PASS_MAX_DAYS 365 (ou moins selon la politique). | ISO 27001 A.9.4 | CyFun PR.AA-01.1 ; NIS2 art. 21.2 g), i) |
+| AUTH-05 | Dans /etc/login.defs : UMASK 027. | CIS Linux 5.4 | CyFun PR.AA-05.3 ; NIS2 art. 21.2 g), i) |
+| FILE-03 | Monter /tmp sur une partition ou un tmpfs avec les options nosuid,nodev. | CIS Linux 1.1 | CyFun PR.PS-01.2 ; NIS2 art. 21.2 e), g) |
+| KERN-02 | sysctl -w kernel.dmesg_restrict=1. | CIS Linux 1.5 | CyFun PR.PS-01.1 ; NIS2 art. 21.2 e), g) |
+| KERN-03 | sysctl -w fs.suid_dumpable=0. | CIS Linux 1.5 | CyFun PR.PS-01.1 ; NIS2 art. 21.2 e), g) |
+| NET-01 | sysctl -w net.ipv4.ip_forward=0 (sauf besoin justifié). | CIS Linux 3.1 | CyFun PR.PS-01.3 ; NIS2 art. 21.2 e), g) |
+
+Correspondance établie par HardAudit, non validée par le CCB. Elle porte sur la configuration technique de cette machine : elle ne prouve pas la conformité d'une organisation à CyberFundamentals ni à NIS2.
 
 ## 4. Plan d'action priorisé
 

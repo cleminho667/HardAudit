@@ -26,7 +26,7 @@ sys.path.insert(0, str(DOCS.parent))
 
 from datetime import datetime  # noqa: E402
 
-from hardaudit import fleet, history, linux, profiles, remediation, software, windows  # noqa: E402
+from hardaudit import fleet, framework_report, history, linux, profiles, remediation, software, windows  # noqa: E402
 from hardaudit.core import run_checks  # noqa: E402
 from hardaudit.report import to_html, to_json, to_markdown  # noqa: E402
 
@@ -198,6 +198,7 @@ def windows_example() -> None:
                                                                          encoding="utf-8")
             if not suffix:
                 (DOCS / "exemple-rapport-windows.md").write_text(to_markdown(report), encoding="utf-8")
+                (DOCS / "exemple-cyberfundamentals.html").write_text(framework_report.to_html(report), encoding="utf-8")
                 (DOCS / "exemple-corrections-windows.ps1").write_text(remediation.to_powershell(report),
                                                                       encoding="utf-8-sig")
             print(f"Windows, profil {name} : {report.score}/100")
@@ -235,6 +236,7 @@ def fleet_example() -> None:
 
 
 if __name__ == "__main__":
+    (DOCS / "couverture-cyberfundamentals.md").write_text(framework_report.coverage_markdown(), encoding="utf-8")
     fleet_example()
     linux_example()
     windows_example()

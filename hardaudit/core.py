@@ -11,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
+from . import frameworks
+
 PASS, FAIL, WARN, SKIP = "OK", "ECHEC", "ATTENTION", "IGNORE"
 NA = "HORS_PROFIL"   # contrôle sans objet pour le profil choisi (--profil)
 STATUSES = (PASS, FAIL, WARN, SKIP, NA)
@@ -84,6 +86,8 @@ class Result:
     def to_dict(self) -> dict:
         d = asdict(self.spec)
         d.update(status=self.status, evidence=self.evidence, horizon=self.horizon)
+        d["frameworks"] = {"cyberfundamentals": list(frameworks.requirements_for(self.id)),
+                           "nis2": [f"21.2.{letter}" for letter in frameworks.nis2_for(self.id)]}
         if self.accepted:
             d["accepted"] = self.accepted
         if self.note:
