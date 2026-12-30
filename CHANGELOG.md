@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## 0.11.1
+
+- Correction : le score s'arrête à 99 tant qu'il reste un écart. L'arrondi pouvait donner
+  100 avec un point faible encore à surveiller.
+
 ## 0.11.0
 
 - **Vue de parc** : `--parc DOSSIER -o parc.html` réunit les rapports JSON de plusieurs
