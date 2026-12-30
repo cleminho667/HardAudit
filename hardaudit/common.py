@@ -59,6 +59,9 @@ _INTERPRETERS = {"python", "pythonw", "py", "node", "java", "javaw", "ruby", "pe
                  "dotnet", "pwsh", "powershell", "bash", "sh", "deno", "bun", "wscript", "cscript"}
 _TAKES_VALUE = {"-cp", "-classpath", "-X", "-W", "--require", "-r"}
 
+# Écrit dans le constat quand chaque service à risque est couvert par une exception.
+PORT_RISK_ACCEPTED = "Tous les services à risque sont acceptés"
+
 Listeners = dict[tuple[str, int], str]   # (protocole, port) -> programme ("" si inconnu)
 
 
@@ -119,7 +122,8 @@ def _by_program(ports: list[tuple[str, int]], listeners: Listeners, limit: int =
 def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tuple[str, int]] = frozenset(),
                     note: str = "", routine: Callable[[str, int, str], bool] | None = None,
                     hint: str = "", low_priority: set[tuple[str, int]] = frozenset(),
-                    low_note: str = "", exposure: Callable[[tuple[str, int]], str | None] | None = None) -> Verdict:
+                    low_note: str = "", exposure: Callable[[tuple[str, int]], str | None] | None = None,
+                    accepted: dict[tuple[str, int], tuple[str, str]] | None = None) -> Verdict:
     """Juge les ports ouverts au réseau (hors boucle locale).
 
     `listeners` associe (proto, port) au programme qui écoute (ou "" s'il est inconnu).
@@ -131,6 +135,8 @@ def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tup
     `exposure(port)` : ce qu'en dit le pare-feu (module firewall). Un port bloqué n'est plus
     « à examiner » ; un service à risque bloqué baisse d'un cran, car il suffit d'une règle
     ajoutée par erreur pour l'exposer. Sans réponse (None), rien ne change.
+    `accepted` : port -> (programme attendu, motif), les exceptions de l'utilisateur. Si un autre
+    programme occupe le port, l'exception ne vaut pas.
     """
     if not isinstance(listeners, dict):
         listeners = dict.fromkeys(listeners, "")
@@ -147,6 +153,13 @@ def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tup
     unusual_all = [p for p in ports if p not in CLEARTEXT_PORTS and p not in SENSITIVE_PORTS and p not in usual]
     blocked = shielded + [p for p in unusual_all if reach[p] == ""]
     unusual_all = [p for p in unusual_all if reach[p] != ""]
+    accepted = accepted or {}
+    waived = [p for p in ports if p in accepted and p not in usual
+              and accepted[p][0].lower() in listeners.get(p, "").lower()]
+    usurped = [p for p in ports if p in accepted and p not in usual and p not in waived]
+    unusual_all = [p for p in unusual_all if p not in waived]
+    risky = cleartext or sensitive or [p for p in shielded if p in CLEARTEXT_PORTS]
+    blocked = [p for p in blocked if p not in waived]
     unusual = [p for p in unusual_all if p not in low_priority]
     low = [p for p in unusual_all if p in low_priority]
 
@@ -166,6 +179,16 @@ def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tup
     if blocked:
         to_review += f"Bloqué par le pare-feu : {_by_program(blocked, listeners)}. "
 
+    if usurped:
+        to_review += ("Exception non appliquée, un autre programme que prévu tient le port : "
+                      f"{', '.join(_port_label(p) for p in usurped)}. ")
+    if waived:
+        to_review += "Accepté : " + " ; ".join(
+            f"{_by_program(group, listeners)} ({why})" for why in dict.fromkeys(accepted[p][1] for p in waived)
+            for group in [[p for p in waived if accepted[p][1] == why]]) + ". "
+        if risky and set(cleartext + sensitive) <= set(waived) and set(risky) <= set(waived):
+            to_review += PORT_RISK_ACCEPTED + ". "
+
     if cleartext:
         return FAIL, (f"Service en clair ou sans authentification : {_by_program(cleartext, listeners)}. "
                       f"{to_review}{inventory}")
@@ -174,7 +197,7 @@ def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tup
     if any(p in CLEARTEXT_PORTS for p in shielded):
         return WARN, ("Service en clair ou sans authentification, protégé seulement par le pare-feu. "
                       f"{to_review}{inventory}")
-    if unusual_all or blocked:
+    if unusual_all or blocked or waived:
         return PASS, f"Aucun service à risque {'exposé' if shielded else 'connu'}. {to_review}{inventory}"
     return PASS, f"Aucun service à risque connu, rien d'inhabituel. {inventory}"
 

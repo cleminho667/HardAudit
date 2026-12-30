@@ -26,13 +26,17 @@ from .core import Report
 ENV = "HARDAUDIT_HISTORIQUE"
 
 
+def data_dir() -> Path:
+    """Dossier de données de l'utilisateur : historique et exceptions."""
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        return Path(os.environ["LOCALAPPDATA"]) / "hardaudit"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "hardaudit"
+
+
 def default_dir() -> Path:
     if os.environ.get(ENV):
         return Path(os.environ[ENV])
-    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
-        return Path(os.environ["LOCALAPPDATA"]) / "hardaudit" / "historique"
-    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
-    return Path(base) / "hardaudit" / "historique"
+    return data_dir() / "historique"
 
 
 @dataclass(frozen=True)

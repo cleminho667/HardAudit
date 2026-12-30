@@ -21,6 +21,7 @@ import subprocess
 import time
 import urllib.request
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from .core import FAIL, PASS, SKIP, WARN, Verdict
@@ -201,18 +202,34 @@ _VAGUE = {"", "windows", "multipleproducts", "products", "kernel"}
 _CHROMIUM = {"chrome", "chromium", "edge", "brave", "vivaldi", "opera"}
 
 
+# Composants qui portent le nom d'un produit sans être ce produit (« ODBC Driver for SQL Server »).
+_COMPONENT = {"driver", "runtime", "redistributable", "sdk", "webview2"}
+# Une faille plus vieille ne dit rien d'un logiciel en retard de quelques versions : sans cette
+# limite, OpenSSL 3.6 serait signalé à cause de Heartbleed (2014). Un logiciel vraiment ancien
+# reste repéré, puisque le produit seul est comparé : une faille récente le concerne aussi.
+_RECENT_YEARS = 2
+
+
+def _recent(entry: dict, today: date) -> bool:
+    year = re.match(r"CVE-(\d{4})-", str(entry.get("cveID", "")))
+    return bool(year) and int(year.group(1)) >= today.year - _RECENT_YEARS
+
+
 def _concerns(entry: dict, update: Update) -> bool:
     have = _runs(update.name) | _runs(update.package)
+    if have & _COMPONENT:
+        return False
     vendor = _condensed(str(entry.get("vendorProject", "")))
     products = [_condensed(p) for p in re.split(r",| and |/", str(entry.get("product", "")))]
     if any(p.startswith("chromium") for p in products):
-        return bool(have & _CHROMIUM) and "webview2" not in have
+        return bool(have & _CHROMIUM)
     return bool(vendor) and vendor in have and any(p in have for p in products if p not in _VAGUE)
 
 
-def exploited(updates: list[Update], kev: list[dict]) -> dict[Update, list[str]]:
-    """Logiciels en retard dont le produit figure au catalogue -> CVE, la plus récente d'abord."""
-    recent = sorted(kev, key=lambda e: str(e.get("dateAdded", "")), reverse=True)
+def exploited(updates: list[Update], kev: list[dict], today: date | None = None) -> dict[Update, list[str]]:
+    """Logiciels en retard dont le produit a une faille récente au catalogue -> CVE, la plus récente d'abord."""
+    today = today or date.today()
+    recent = sorted((e for e in kev if _recent(e, today)), key=lambda e: str(e.get("dateAdded", "")), reverse=True)
     hits = {u: [str(e.get("cveID", "?")) for e in recent if _concerns(e, u)] for u in updates}
     return {u: cves for u, cves in hits.items() if cves}
 

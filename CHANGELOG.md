@@ -1,5 +1,19 @@
 # Journal des modifications
 
+## 0.10.0
+
+- **Risques acceptés** : un fichier d'exceptions (`--exceptions`, ou `exceptions.json`
+  dans le dossier de données) documente les écarts voulus, avec un motif et une date de
+  fin obligatoires. Ils restent dans le rapport, dans leur section, mais sortent du plan
+  d'action et du code de sortie. Le score ne change pas.
+- Une exception vise un constat exact, ou des ports et leur programme : si autre chose
+  apparaît, l'écart revient. Une exception expirée est signalée.
+- `--modele-exceptions` écrit un fichier prérempli depuis l'audit. En SARIF, un risque
+  accepté devient une « suppression » justifiée.
+- Logiciels : seules les failles des deux dernières années du catalogue CISA font
+  remonter un produit, et les composants (pilotes, runtimes) ne sont plus confondus avec
+  le produit dont ils portent le nom. Constaté sur la machine Windows de la CI.
+
 ## 0.9.0
 
 - **Ports croisés avec le pare-feu** (WIN-NET-06, NET-05) : chaque port inhabituel est

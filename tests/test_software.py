@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+from datetime import date
 
 import pytest
 
@@ -36,6 +37,7 @@ KEV = [
     {"cveID": "CVE-2025-0002", "vendorProject": "Mozilla", "product": "Firefox", "dateAdded": "2025-01-01"},
     {"cveID": "CVE-2025-0003", "vendorProject": "Google", "product": "Chromium V8", "dateAdded": "2025-01-01"},
     {"cveID": "CVE-2025-0004", "vendorProject": "Microsoft", "product": "Windows", "dateAdded": "2025-01-01"},
+    {"cveID": "CVE-2025-0006", "vendorProject": "Microsoft", "product": "SQL Server", "dateAdded": "2025-01-01"},
     {"cveID": "CVE-2025-0005", "vendorProject": "Autre", "product": "Agent", "dateAdded": "2025-01-01"},
 ]
 
@@ -94,14 +96,26 @@ def test_dnf_check_update():
     ("Brave", "Brave.Brave", ["CVE-2025-0003"]),
     ("Microsoft Edge WebView2 Runtime", "Microsoft.EdgeWebView2Runtime", None),
     ("Microsoft Windows Desktop Runtime", "Microsoft.DotNet.DesktopRuntime.8", None),      # pas Windows lui-même
+    ("Microsoft ODBC Driver 17 for SQL Server", "Microsoft.msodbcsql.17", None),           # composant, pas le serveur
     ("Razer Agent", "Razer.Agent", None),                                                  # autre éditeur
 ])
 def test_kev_matching(name, package, expected):
     u = Update(name, package, "1", "2")
-    assert software.exploited([u], KEV).get(u) == expected
+    assert software.exploited([u], KEV, date(2026, 12, 30)).get(u) == expected
 
 
-def test_verdicts():
+def test_old_flaws_do_not_flag_a_recent_version():
+    openssl = Update("OpenSSL 3.6.5 (64-bit)", "ShiningLight.OpenSSL", "3.6.5", "4.1.1")
+    heartbleed = {"cveID": "CVE-2014-0160", "vendorProject": "OpenSSL", "product": "OpenSSL", "dateAdded": "2022-05-04"}
+    assert software.exploited([openssl], [heartbleed], date(2026, 12, 30)) == {}
+
+
+@pytest.fixture
+def in_2026(monkeypatch):
+    monkeypatch.setattr(software, "_recent", lambda entry, today: True)
+
+
+def test_verdicts(in_2026):
     seven, other = Update("7-Zip", "7zip.7zip", "23", "26"), Update("Outil", "Demo.Outil", "1", "2")
     assert software.judge([], KEV)[0] == PASS
     assert software.judge("winget absent", None) == (SKIP, "winget absent")
@@ -143,7 +157,7 @@ def test_network_is_never_used_without_the_option(monkeypatch):
         assert result.status == SKIP and "--logiciels" in result.evidence
 
 
-def test_cli_option_reaches_the_check(monkeypatch, capsys):
+def test_cli_option_reaches_the_check(monkeypatch, capsys, in_2026):
     monkeypatch.setattr(cli.platform, "system", lambda: "Windows")
     monkeypatch.setattr(windows, "_ps", lambda command: None)
     monkeypatch.setattr(software, "windows_updates", lambda: [Update("7-Zip", "7zip.7zip", "23", "26")])
@@ -168,4 +182,4 @@ def test_real_kev_catalogue_has_the_expected_shape():
     if kev is None:
         pytest.skip("catalogue CISA injoignable depuis la CI")
     assert len(kev) > 1000 and all(e.get("cveID") and e.get("vendorProject") and e.get("product") for e in kev)
-    assert software.exploited([Update("7-Zip 23.01 (x64)", "7zip.7zip", "23.01", "26.00")], kev)
+    assert software.exploited([Update("7-Zip 23.01 (x64)", "7zip.7zip", "23.01", "26.00")], kev, date(2026, 12, 30))

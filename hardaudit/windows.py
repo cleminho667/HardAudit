@@ -359,7 +359,7 @@ def _port_owners(sections: dict[str, list[str]]) -> dict[tuple[str, int], list[O
     return owners
 
 
-def judge_listeners_win(out: str) -> Verdict:
+def judge_listeners_win(out: str, accepted: dict | None = None) -> Verdict:
     parsed = _parse_listeners(out)
     if parsed is None:
         return SKIP, "Liste des ports en écoute illisible"
@@ -367,7 +367,7 @@ def judge_listeners_win(out: str) -> Verdict:
     sections = _sections(out)
     fw, owners = WindowsFirewall.parse(sections), _port_owners(sections)
     return judge_listeners(listeners, ignore=_WINDOWS_BASE_PORTS, note=" (hors socle Windows 135/139/445)",
-                           routine=_usual_windows_port,
+                           routine=_usual_windows_port, accepted=accepted,
                            exposure=(lambda p: fw.exposure(p, owners.get(p, []))) if fw else None,
                            hint="Lancer en administrateur pour identifier tous les programmes.",
                            low_priority=local_only,
@@ -685,6 +685,8 @@ def catalog() -> list[Spec]:
     return [spec for spec, _, _ in _CHECKS] + [_SOFTWARE]
 
 
-def checks(with_software: bool = False) -> list[Check]:
-    return ([Check(spec, partial(_run, command, judge)) for spec, command, judge in _CHECKS]
+def checks(with_software: bool = False, accepted_ports: dict | None = None) -> list[Check]:
+    def bound(judge: Callable[[str], Verdict]) -> Callable[[str], Verdict]:
+        return partial(judge, accepted=accepted_ports) if judge is judge_listeners_win else judge
+    return ([Check(spec, partial(_run, command, bound(judge))) for spec, command, judge in _CHECKS]
             + [Check(_SOFTWARE, software.check_windows if with_software else software.not_asked)])

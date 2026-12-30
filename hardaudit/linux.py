@@ -331,13 +331,14 @@ def _usual_linux_port(proto: str, port: int, program: str) -> bool:
     return proto == "udp" and port >= 32768
 
 
-def listening_services(root: Path) -> Verdict:
+def listening_services(root: Path, accepted: dict | None = None) -> Verdict:
     listeners = network_listeners(root)
     if listeners is None:
         return SKIP, "/proc/net illisible (système non démarré ou disque monté ailleurs)"
     ufw = UfwFirewall.read(root)
     return judge_listeners(listeners, routine=_usual_linux_port,
                            exposure=(lambda p: ufw.exposure(p, listeners.get(p, ""))) if ufw else None,
+                           accepted=accepted,
                            hint="Lancer avec sudo pour identifier tous les programmes.")
 
 
@@ -642,11 +643,13 @@ def catalog() -> list[Spec]:
     return [spec for spec, _ in _FILE_CHECKS] + [_FIREWALL, _SOFTWARE]
 
 
-def checks(root: str | Path = "/", with_software: bool = False) -> list[Check]:
+def checks(root: str | Path = "/", with_software: bool = False,
+           accepted_ports: dict | None = None) -> list[Check]:
     """Contrôles Linux liés à la racine donnée. Le pare-feu et les logiciels ne sont testés
     que sur le système réel."""
     root = Path(root)
-    out = [Check(spec, partial(fn, root)) for spec, fn in _FILE_CHECKS]
+    out = [Check(spec, partial(fn, root, accepted=accepted_ports) if fn is listening_services else partial(fn, root))
+           for spec, fn in _FILE_CHECKS]
     if root == Path("/"):
         out.append(Check(_FIREWALL, firewall))
         out.append(Check(_SOFTWARE, software.check_linux if with_software else software.not_asked))

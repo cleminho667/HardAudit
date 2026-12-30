@@ -52,6 +52,7 @@ sans ça, certains contrôles ne peuvent pas lire leur valeur et sont marqués
 | Préparer un script de correction à relire | `python -m hardaudit --corrections corrections.ps1` (Linux : `corrections.sh`) |
 | Mesurer les progrès après correction | automatique (historique), ou `python -m hardaudit --compare avant.json` |
 | Chercher aussi les logiciels pas à jour (réseau) | `python -m hardaudit --logiciels` |
+| Documenter les risques acceptés | `python -m hardaudit --modele-exceptions exceptions.json` |
 | Voir l'évolution du score | `python -m hardaudit --historique --profil perso` |
 | Comprendre un contrôle | `python -m hardaudit --explain WIN-NET-02` |
 | Adapter au type de machine | `python -m hardaudit --profil perso` (ou `serveur`) |
@@ -100,6 +101,41 @@ C'est le seul contrôle qui utilise le réseau, d'où l'option. Le catalogue est
 en entier et comparé sur place : la liste de tes logiciels n'est pas envoyée à la CISA.
 Compare entre eux des audits faits avec la même option, sinon le score change aussi
 parce qu'un contrôle s'ajoute.
+
+## Risques acceptés
+
+Certains écarts sont voulus. Un fichier d'exceptions les documente, comme dans un vrai
+audit : ce qui est accepté, pourquoi, et jusqu'à quand.
+
+```bash
+python -m hardaudit --modele-exceptions exceptions.json   # prérempli avec tes écarts
+```
+
+Garde les entrées que tu acceptes, remplis `motif` et `expire`, supprime le reste :
+
+```json
+{
+  "exceptions": [
+    {
+      "controle": "WIN-NET-06",
+      "ports": ["8080/tcp", "8443/tcp"],
+      "programme": "serveur.py",
+      "motif": "site Dojo Cyber, en local",
+      "expire": "2027-06-30"
+    }
+  ]
+}
+```
+
+Range-le dans `%LOCALAPPDATA%\hardaudit\exceptions.json` (Windows) ou
+`~/.local/share/hardaudit/exceptions.json` (Linux), il sera lu à chaque audit. Sinon,
+donne-le avec `--exceptions`.
+
+- L'écart accepté reste dans le rapport, dans sa propre section. Il sort du plan d'action
+  et du script de correction, mais **le score ne change pas** : accepter n'est pas corriger.
+- Une exception ne couvre que ce qui a été accepté. Pour un port, un autre programme qui
+  l'occupe est signalé. Pour les autres contrôles, l'écart revient si son constat change.
+- Motif et date sont obligatoires. Passé la date, l'écart revient avec une note.
 
 ## Script de correction
 
@@ -255,10 +291,11 @@ hardaudit/
   persistence.py  contrôles de persistance (démarrage, tâches planifiées, services, cron, systemd)
   firewall.py  un port est-il joignable à travers le pare-feu (Windows, ufw)
   software.py  logiciels pas à jour et catalogue CISA KEV (réseau, sur demande)
+  exceptions.py  risques acceptés, avec motif et date de fin
   history.py   historique des audits et évolution du score
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         291 tests
+tests/         310 tests
 ```
 
 Trois choix de conception :
@@ -302,6 +339,8 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Avec un antivirus tiers, les contrôles Defender sont marqués non vérifiables.
 - Le contrôle de verrouillage de session ne voit que la stratégie, pas le
   réglage de l'écran de veille.
+- Exceptions : avec `sudo`, le dossier lu est celui de root ; donner le fichier avec
+  `--exceptions`.
 - Pare-feu : seules les règles locales sont lues, pas celles d'une stratégie de groupe ni
   celles d'un pare-feu tiers. Sous Linux, firewalld et nftables ne sont pas interprétés :
   leurs ports sont jugés comme s'ils étaient exposés. Le pare-feu de la box n'est pas vu.
@@ -324,7 +363,8 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
   mode simulation sous PowerShell et sh), pas appliquées pour de vrai en CI. Les
   mesures « à la main » contiennent des `<compte>` ou `<service>` à remplacer.
 
-- Logiciels : le catalogue KEV cite des produits, pas des versions. Une correspondance dit
+- Logiciels : le catalogue KEV cite des produits, pas des versions, et seules ses failles des
+  deux dernières années sont retenues. Une correspondance dit
   que le produit a déjà servi à des attaques et que le tien n'est pas à jour, pas que ta
   version précise est vulnérable. Un logiciel que winget ne connaît pas n'est pas vu, et
   la source Microsoft Store n'est pas interrogée.

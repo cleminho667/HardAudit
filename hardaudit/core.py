@@ -64,6 +64,8 @@ class Result:
     spec: Spec
     status: str
     evidence: str = ""
+    accepted: str = ""   # motif et échéance d'un risque accepté (module exceptions)
+    note: str = ""       # exception expirée, ou qui ne correspond plus au constat
 
     # Raccourcis de lecture
     @property
@@ -82,6 +84,10 @@ class Result:
     def to_dict(self) -> dict:
         d = asdict(self.spec)
         d.update(status=self.status, evidence=self.evidence, horizon=self.horizon)
+        if self.accepted:
+            d["accepted"] = self.accepted
+        if self.note:
+            d["note"] = self.note
         return d
 
 
@@ -109,10 +115,15 @@ class Report:
     @property
     def findings(self) -> list[Result]:
         """Écarts à traiter, dans l'ordre du plan d'action : horizon, puis échecs
-        avant points à surveiller, puis gravité."""
-        items = [r for r in self.results if r.status in (FAIL, WARN)]
+        avant points à surveiller, puis gravité. Les risques acceptés n'y sont pas."""
+        items = [r for r in self.results if r.status in (FAIL, WARN) and not r.accepted]
         return sorted(items, key=lambda r: (HORIZONS.index(r.horizon), r.status != FAIL,
                                             SEVERITY_ORDER.index(r.severity), r.id))
+
+    @property
+    def accepted(self) -> list[Result]:
+        """Écarts couverts par une exception justifiée : ils comptent toujours dans le score."""
+        return [r for r in self.results if r.accepted]
 
     @property
     def to_review(self) -> list[Result]:

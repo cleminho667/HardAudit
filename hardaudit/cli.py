@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, history, linux, profiles, remediation, windows
+from . import __version__, exceptions, history, linux, profiles, remediation, windows
 from .core import FAIL, Spec, compare, run_checks
 from .report import (catalog_markdown, catalog_text, comparison_text, explain,
                      to_html, to_json, to_markdown, to_sarif, to_text)
@@ -60,6 +60,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--logiciels", action="store_true",
                    help="chercher aussi les logiciels pas à jour et les comparer au catalogue CISA des failles "
                         "exploitées (utilise le réseau ; la liste des logiciels n'est pas envoyée à la CISA)")
+    p.add_argument("--exceptions", type=Path, metavar="FICHIER",
+                   help=f"risques acceptés, avec motif et date de fin (défaut : {exceptions.default_path()} s'il existe)")
+    p.add_argument("--modele-exceptions", type=Path, metavar="FICHIER",
+                   help="écrire un fichier d'exceptions prérempli avec les écarts de cet audit, à compléter")
     p.add_argument("--min-score", type=int, metavar="N",
                    help="code de sortie 1 si le score est sous N (au lieu de : au moindre échec)")
     p.add_argument("--root", default="/", help="Linux : racine à auditer (disque monté, tests)")
@@ -134,15 +138,33 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
 
-    if system == "Windows":
-        checks, workers = windows.checks(with_software=args.logiciels), 6   # PowerShell est lent à démarrer : on parallélise
-    else:
-        checks, workers = linux.checks(args.root, with_software=args.logiciels), 1
-
+    if args.modele_exceptions and args.modele_exceptions.exists():
+        print(f"{args.modele_exceptions} existe déjà : choisir un autre nom pour ne pas écraser tes exceptions.",
+              file=sys.stderr)
+        return 2
     now = datetime.now()
+    waivers = []
+    # Les exceptions de cette machine ne valent pas pour un autre disque (--root), sauf fichier donné exprès.
+    waiver_file = args.exceptions or (exceptions.default_path() if Path(args.root) == Path("/") else None)
+    if waiver_file and (args.exceptions or waiver_file.exists()):
+        try:
+            waivers, problems = exceptions.load(waiver_file, {s.id for specs in catalogs.values() for s in specs})
+        except (OSError, ValueError) as exc:
+            print(f"Impossible de lire les exceptions {waiver_file} : {exc}", file=sys.stderr)
+            return 2
+        for problem in problems:
+            print(f"Exception ignorée, {problem}", file=sys.stderr)
+    options = {"with_software": args.logiciels, "accepted_ports": exceptions.accepted_ports(waivers, now.date())}
+
+    if system == "Windows":
+        checks, workers = windows.checks(**options), 6   # PowerShell est lent à démarrer : on parallélise
+    else:
+        checks, workers = linux.checks(args.root, **options), 1
+
     report = run_checks(profiles.apply(checks, profile), system=f"{system} {platform.release()}",
                         hostname=hostname, date=now.date().isoformat(), workers=workers,
                         profile=profile.name)
+    exceptions.apply(report, waivers, now.date())
 
     # Historique : seulement pour un audit de cette machine (--root vise un autre disque).
     use_history = not args.sans_historique and Path(args.root) == Path("/")
@@ -190,9 +212,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Script de correction écrit dans {args.corrections} : à relire, puis à lancer soi-même "
               f"(rien n'a été modifié).")
 
+    if args.modele_exceptions:
+        args.modele_exceptions.write_text(exceptions.template(report), encoding="utf-8")
+        print(f"Modèle d'exceptions écrit dans {args.modele_exceptions} : garder ce qui est accepté, remplir motif "
+              f"et expire, puis le ranger dans {exceptions.default_path()}.")
+
     if args.min_score is not None:
         return 1 if report.score < args.min_score else 0
-    return 1 if report.by_status(FAIL) else 0
+    return 1 if any(r.status == FAIL for r in report.findings) else 0
 
 
 if __name__ == "__main__":
