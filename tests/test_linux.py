@@ -136,7 +136,7 @@ def test_missing_files_are_skipped_not_failed(tmp_path):
 
 
 def test_every_file_check_is_covered_by_the_weak_fixture():
-    ids = {spec.id for spec in linux.catalog()} - {"NET-02"}  # le pare-feu dépend du système réel
+    ids = {spec.id for spec in linux.catalog()} - {"NET-02", "PATCH-02"}  # pare-feu et logiciels dépendent du système réel
     assert ids == set(EXPECTED_WEAK)
 
 

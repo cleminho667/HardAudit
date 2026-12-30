@@ -1,5 +1,5 @@
 ﻿# Script de correction HardAudit pour pc-demo
-# Généré le 2026-12-04 par hardaudit 0.7.0 (profil entreprise, score 95/100).
+# Généré le 2026-12-04 par hardaudit 0.8.0 (profil entreprise, score 91/100).
 #
 # HardAudit n'a rien modifié sur cette machine : ce script ne fait rien tant qu'on ne le lance pas.
 # Relire chaque mesure avant de lancer. Chaque mesure prête demande une confirmation (o/N) ;
@@ -10,7 +10,7 @@
 #     powershell -ExecutionPolicy Bypass -File .\corrections.ps1               (demande pour chaque mesure)
 #
 # Après correction, relancer hardaudit pour mesurer la progression.
-# 5 mesure(s) prête(s), 0 à faire à la main.
+# 5 mesure(s) prête(s), 1 à faire à la main.
 
 param([switch]$Simulation)
 
@@ -47,6 +47,25 @@ function Appliquer([string]$Ref, [string]$Titre, [scriptblock]$Commandes) {
         Write-Host "Échec : $($_.Exception.Message)" -ForegroundColor Red
     }
 }
+
+# ----------------------------------------------------------------------------------------------
+# WIN-PATCH-03 : Logiciels installés à jour
+# Échec, gravité élevée, à traiter en 0-6 mois.
+# Constat : Produits déjà visés par de vraies attaques (catalogue CISA KEV) : 7-Zip 23.01 (x64) (23.01 ->
+#           26.00), CVE-2025-0411. Autres mises à jour : Notepad++ (64-bit x64) (8.6 -> 8.9)
+# Pourquoi : Windows Update ne s'occupe pas de la plupart des logiciels tiers : navigateur, lecteur PDF,
+#            archiveur ou VPN en retard gardent des failles publiques, parfois déjà exploitées. Ce contrôle
+#            liste ceux que winget sait mettre à jour et fait remonter les produits présents au catalogue
+#            CISA KEV des failles réellement exploitées. Il utilise le réseau, donc il ne tourne qu'avec
+#            --logiciels.
+# Note : Fermer le logiciel avant de le mettre à jour. Commencer par ceux du catalogue CISA.
+# À faire à la main, après vérification.
+# Mesure : Mettre à jour les logiciels nommés, en commençant par ceux du catalogue CISA (winget upgrade
+#          --id <identifiant>), et désinstaller ceux qui ne servent plus.
+# Commandes à adapter (remplacer <...>), puis lancer une par une :
+#     winget upgrade --source winget
+#     winget upgrade --id <identifiant> --exact
+Write-Host ''; Write-Host 'WIN-PATCH-03 : Logiciels installés à jour. À faire à la main, voir le commentaire dans le script.'
 
 # ----------------------------------------------------------------------------------------------
 # WIN-AUTH-03 : Longueur minimale des mots de passe

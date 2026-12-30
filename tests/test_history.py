@@ -85,7 +85,7 @@ def test_cli_saves_compares_and_lists(tmp_path, monkeypatch, capsys):
     (root / "etc").mkdir(parents=True)
     (root / "etc/passwd").write_text("root:x:0:0::/root:/bin/bash\ntoor:x:0:0::/:/bin/sh\n")
     real_checks = cli.linux.checks
-    monkeypatch.setattr(cli.linux, "checks", lambda _root: real_checks(root))   # audit « réel » sur un faux système
+    monkeypatch.setattr(cli.linux, "checks", lambda _root, **_options: real_checks(root))   # audit « réel » sur un faux système
     hist = tmp_path / "hist"
 
     cli.main(["--historique-dossier", str(hist), "--profil", "perso"])
@@ -118,7 +118,7 @@ def test_cli_history_can_be_disabled_and_ignores_other_disks(tmp_path, monkeypat
     hist = tmp_path / "hist"
     cli.main(["--root", str(root), "--historique-dossier", str(hist)])          # autre disque
     real_checks = cli.linux.checks
-    monkeypatch.setattr(cli.linux, "checks", lambda _root: real_checks(root))
+    monkeypatch.setattr(cli.linux, "checks", lambda _root, **_options: real_checks(root))
     cli.main(["--sans-historique", "--historique-dossier", str(hist)])
     assert not hist.exists()
 

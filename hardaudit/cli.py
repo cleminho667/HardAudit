@@ -57,6 +57,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ne pas enregistrer cet audit dans l'historique ni le comparer au précédent")
     p.add_argument("--historique-dossier", type=Path, metavar="DOSSIER",
                    help=f"dossier de l'historique (défaut : {history.default_dir()}, ou variable {history.ENV})")
+    p.add_argument("--logiciels", action="store_true",
+                   help="chercher aussi les logiciels pas à jour et les comparer au catalogue CISA des failles "
+                        "exploitées (utilise le réseau ; la liste des logiciels n'est pas envoyée à la CISA)")
     p.add_argument("--min-score", type=int, metavar="N",
                    help="code de sortie 1 si le score est sous N (au lieu de : au moindre échec)")
     p.add_argument("--root", default="/", help="Linux : racine à auditer (disque monté, tests)")
@@ -132,9 +135,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     if system == "Windows":
-        checks, workers = windows.checks(), 6   # PowerShell est lent à démarrer : on parallélise
+        checks, workers = windows.checks(with_software=args.logiciels), 6   # PowerShell est lent à démarrer : on parallélise
     else:
-        checks, workers = linux.checks(args.root), 1
+        checks, workers = linux.checks(args.root, with_software=args.logiciels), 1
 
     now = datetime.now()
     report = run_checks(profiles.apply(checks, profile), system=f"{system} {platform.release()}",

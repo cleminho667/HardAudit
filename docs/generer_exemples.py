@@ -17,6 +17,7 @@ import stat
 import struct
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent
@@ -24,7 +25,7 @@ sys.path.insert(0, str(DOCS.parent))
 
 from datetime import datetime  # noqa: E402
 
-from hardaudit import history, linux, profiles, remediation, windows  # noqa: E402
+from hardaudit import history, linux, profiles, remediation, software, windows  # noqa: E402
 from hardaudit.core import run_checks  # noqa: E402
 from hardaudit.report import to_html, to_markdown  # noqa: E402
 
@@ -157,12 +158,18 @@ WINDOWS_SERVICES = _rows(
 WINDOWS_ANSWERS = {
     "WIN-NET-01": "", "WIN-NET-02": "False", "WIN-NET-03": "1;1", "WIN-NET-04": "", "WIN-NET-05": "",
     "WIN-NET-06": WINDOWS_PORTS, "WIN-NET-07": "#partages", "WIN-AUTH-07": "#comptes",
-    "WIN-AV-01": "True", "WIN-AV-02": "0", "WIN-AV-03": "0", "WIN-AV-04": "True", "WIN-AV-05": "RequireAdmin",
+    "WIN-AV-01": "True", "WIN-AV-02": "#exclusions", "WIN-AV-03": "0", "WIN-AV-04": "True", "WIN-AV-05": "RequireAdmin",
     "WIN-AUTH-01": "1", "WIN-AUTH-02": "False", "WIN-AUTH-05": "1", "WIN-AUTH-06": "",
     "WIN-PATCH-01": "9", "WIN-PATCH-02": "Manual", "WIN-SYS-01": "True", "WIN-SYS-02": "2", "WIN-SYS-03": "Absent",
     "WIN-SYS-04": "", "WIN-DATA-01": "On", "WIN-LOG-01": "",
     "WIN-PERS-01": WINDOWS_STARTUP, "WIN-PERS-02": WINDOWS_TASKS, "WIN-PERS-03": WINDOWS_SERVICES,
 }
+
+
+# --logiciels simulé : deux logiciels en retard, dont un produit du catalogue CISA KEV.
+WINDOWS_UPDATES = [software.Update("7-Zip 23.01 (x64)", "7zip.7zip", "23.01", "26.00"),
+                   software.Update("Notepad++ (64-bit x64)", "Notepad++.Notepad++", "8.6", "8.9")]
+KEV_SAMPLE = [{"cveID": "CVE-2025-0411", "vendorProject": "7-Zip", "product": "7-Zip", "dateAdded": "2025-02-06"}]
 
 
 def windows_example() -> None:
@@ -171,7 +178,11 @@ def windows_example() -> None:
     windows._ps = lambda command: NET_ACCOUNTS if command == "net accounts" else by_command.get(command)
     try:
         for name, suffix in (("entreprise", ""), ("perso", "-perso")):
-            checks = profiles.apply(windows.checks(), profiles.get(name))
+            checks = windows.checks()
+            if not suffix:
+                checks = [replace(c, run=lambda: software.judge(WINDOWS_UPDATES, KEV_SAMPLE))
+                          if c.spec.id == "WIN-PATCH-03" else c for c in checks]
+            checks = profiles.apply(checks, profiles.get(name))
             report = run_checks(checks, "Windows 11 (réponses simulées)", "pc-demo", date=DATE, profile=name)
             # Profil perso : un historique simulé, comme après quelques audits et corrections.
             evolution = [history.Point(datetime(2026, 12, d, h, m), score, fails, warns, "0.4")

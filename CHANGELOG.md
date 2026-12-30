@@ -1,5 +1,20 @@
 # Journal des modifications
 
+## 0.8.0
+
+- **Logiciels pas à jour** (WIN-PATCH-03, PATCH-02), seulement avec `--logiciels` car
+  c'est le seul contrôle qui utilise le réseau. Il lit `winget upgrade` sous Windows,
+  une simulation `apt-get` ou `dnf check-update` sous Linux, puis fait remonter les
+  produits présents au catalogue CISA KEV des failles réellement exploitées. Le
+  catalogue est téléchargé en entier et comparé sur place. Sans l'option, le contrôle
+  est « non vérifiable » et ne compte pas dans le score.
+- **Exclusions Defender** (WIN-AV-02) : les processus, extensions et adresses IP exclus
+  sont lus aussi, et chaque exclusion est nommée. Une exclusion très large (disque
+  entier, profil utilisateur, Temp, Téléchargements, `.exe`, `powershell.exe`…) devient
+  un échec.
+- Correction : sans droits administrateur, Defender masque la liste, ce qui comptait
+  à tort comme une exclusion. Le contrôle est maintenant « non vérifiable ».
+
 ## 0.7.0
 
 - **Historique des audits** : chaque audit de la machine est enregistré en JSON

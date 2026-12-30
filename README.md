@@ -2,7 +2,7 @@
 
 ![tests](https://github.com/cleminho667/HardAudit/actions/workflows/tests.yml/badge.svg)
 
-Audit de durcissement **en lecture seule** pour Linux et Windows : 55 contrôles,
+Audit de durcissement **en lecture seule** pour Linux et Windows : 57 contrôles,
 un score sur 100, et un rapport d'audit avec plan d'action priorisé.
 
 ## C'est quoi, concrètement ?
@@ -51,6 +51,7 @@ sans ça, certains contrôles ne peuvent pas lire leur valeur et sont marqués
 | Enregistrer un audit pour plus tard | `python -m hardaudit -o avant.json` |
 | Préparer un script de correction à relire | `python -m hardaudit --corrections corrections.ps1` (Linux : `corrections.sh`) |
 | Mesurer les progrès après correction | automatique (historique), ou `python -m hardaudit --compare avant.json` |
+| Chercher aussi les logiciels pas à jour (réseau) | `python -m hardaudit --logiciels` |
 | Voir l'évolution du score | `python -m hardaudit --historique --profil perso` |
 | Comprendre un contrôle | `python -m hardaudit --explain WIN-NET-02` |
 | Adapter au type de machine | `python -m hardaudit --profil perso` (ou `serveur`) |
@@ -87,6 +88,18 @@ Le **plan d'action** range les écarts en trois périodes : 0-6 mois, 6-12 mois,
 profil l'a abaissée : un réglage franchement mauvais se corrige vite. Pour les
 points à surveiller, c'est la gravité qui fixe la période. Dans chaque période,
 les échecs viennent en premier.
+
+## Logiciels pas à jour
+
+`--logiciels` ajoute un contrôle qui liste les programmes en retard (`winget` sous
+Windows, `apt-get` ou `dnf` sous Linux) et met en tête ceux dont le produit figure au
+[catalogue CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), la
+liste publique des failles déjà utilisées dans de vraies attaques. Rien n'est installé.
+
+C'est le seul contrôle qui utilise le réseau, d'où l'option. Le catalogue est téléchargé
+en entier et comparé sur place : la liste de tes logiciels n'est pas envoyée à la CISA.
+Compare entre eux des audits faits avec la même option, sinon le score change aussi
+parce qu'un contrôle s'ajoute.
 
 ## Script de correction
 
@@ -167,11 +180,11 @@ enregistré dans le rapport JSON, et `--compare` prévient si deux audits n'ont 
 
 Un score de 100 veut dire « les réglages vérifiés sont bons », pas « la machine
 est invulnérable » : l'outil ne voit ni les mots de passe faibles, ni les
-logiciels vulnérables installés, ni les erreurs humaines.
+erreurs humaines, et ne regarde les logiciels en retard qu'avec `--logiciels`.
 
 ## Les contrôles
 
-30 pour Windows, 25 pour Linux, répartis par thème : accès distant, comptes,
+31 pour Windows, 26 pour Linux, répartis par thème : accès distant, comptes,
 anti-malware, persistance, correctifs, réseau, protection du système, données au repos,
 fichiers sensibles, noyau, journalisation.
 
@@ -233,10 +246,11 @@ hardaudit/
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
   persistence.py  contrôles de persistance (démarrage, tâches planifiées, services, cron, systemd)
+  software.py  logiciels pas à jour et catalogue CISA KEV (réseau, sur demande)
   history.py   historique des audits et évolution du score
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         224 tests
+tests/         264 tests
 ```
 
 Trois choix de conception :
@@ -301,6 +315,11 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Script de correction : les commandes sont vérifiées par les tests (syntaxe,
   mode simulation sous PowerShell et sh), pas appliquées pour de vrai en CI. Les
   mesures « à la main » contiennent des `<compte>` ou `<service>` à remplacer.
+
+- Logiciels : le catalogue KEV cite des produits, pas des versions. Une correspondance dit
+  que le produit a déjà servi à des attaques et que le tien n'est pas à jour, pas que ta
+  version précise est vulnérable. Un logiciel que winget ne connaît pas n'est pas vu, et
+  la source Microsoft Store n'est pas interrogée.
 
 - Persistance : la signature est vérifiée sur le programme lancé, pas sur un
   script passé en argument (un `.vbs` lancé par wscript est seulement signalé « à

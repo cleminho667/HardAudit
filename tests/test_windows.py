@@ -80,7 +80,7 @@ GOOD = {
     "WIN-NET-06": "#ports\ntcp;135\ntcp;445\ntcp;7680\nudp;5353\nudp;137",
     "WIN-NET-07": "#partages\nEquipe;Change;S-1-5-21-111-222-333-1001",
     "WIN-AUTH-07": "#comptes\nAdministrateur;12;300",
-    "WIN-AV-01": "True", "WIN-AV-02": "0", "WIN-AV-03": "0", "WIN-AV-04": "True", "WIN-AV-05": "RequireAdmin",
+    "WIN-AV-01": "True", "WIN-AV-02": "#exclusions", "WIN-AV-03": "0", "WIN-AV-04": "True", "WIN-AV-05": "RequireAdmin",
     "WIN-AUTH-01": "1", "WIN-AUTH-02": "False",
     "WIN-AUTH-03": NET_ACCOUNTS_FR.format(length=12, lockout=10),
     "WIN-AUTH-04": NET_ACCOUNTS_FR.format(length=12, lockout=10),
@@ -97,7 +97,7 @@ BAD = {
     "WIN-NET-06": ("#ports\ntcp;135\ntcp;23", FAIL),
     "WIN-NET-07": ("#partages\nPublic;Full;S-1-1-0", FAIL),
     "WIN-AUTH-07": ("#comptes\ntest;;400", WARN),
-    "WIN-AV-01": ("False", FAIL), "WIN-AV-02": ("3", WARN), "WIN-AV-03": ("30", FAIL),
+    "WIN-AV-01": ("False", FAIL), "WIN-AV-02": ("#exclusions\ndossier\tC:\\Jeux\\Anticheat", WARN), "WIN-AV-03": ("30", FAIL),
     "WIN-AV-04": ("False", FAIL), "WIN-AV-05": ("Off", FAIL),
     "WIN-AUTH-01": ("0", FAIL), "WIN-AUTH-02": ("True", FAIL),
     "WIN-AUTH-03": (NET_ACCOUNTS_FR.format(length=0, lockout="Jamais"), FAIL),
@@ -138,13 +138,13 @@ def audit(monkeypatch, answers):
 
 
 def test_fixtures_cover_every_check():
-    ids = {s.id for s in windows.catalog()}
+    ids = {s.id for s in windows.catalog()} - {"WIN-PATCH-03"}   # logiciels : voir test_software.py
     assert ids == set(GOOD) == set(BAD)
 
 
 def test_well_configured_pc_scores_100(monkeypatch):
     report, status = audit(monkeypatch, GOOD)
-    assert {k: v for k, v in status.items() if v != PASS} == {}
+    assert {k: v for k, v in status.items() if v != PASS} == {"WIN-PATCH-03": SKIP}   # pas demandé, donc pas compté
     assert report.score == 100
 
 
@@ -368,3 +368,39 @@ def test_listeners_command_never_ends_on_netsh():
     command = next(c for s, c, _ in windows._CHECKS if s.id == "WIN-NET-06")
     assert "netsh http show servicestate view=requestq" in command
     assert command.rstrip().endswith("'#fin'")
+
+
+# --- Exclusions de l'antivirus ------------------------------------------------
+
+@pytest.mark.parametrize("lines,expected,shown", [
+    ([], PASS, "Aucune exclusion"),
+    (["dossier\tD:\\Projets\\build"], WARN, "dossier D:\\Projets\\build"),
+    (["processus\tC:\\Outils\\compilateur.exe"], WARN, "processus C:\\Outils\\compilateur.exe"),
+    (["ip\t192.168.1.10"], WARN, "adresse IP 192.168.1.10"),
+    (["extension\t.log"], WARN, "extension .log"),
+    (["extension\texe"], FAIL, "extension exe"),
+    (["extension\t*.ps1"], FAIL, "extension *.ps1"),
+    (["dossier\tC:\\"], FAIL, "dossier C:\\"),
+    (["dossier\tC:\\Users\\clem"], FAIL, "clem"),
+    (["dossier\tC:\\Users\\clem\\Downloads\\"], FAIL, "Downloads"),
+    (["dossier\tC:\\Users\\clem\\AppData\\Local\\Temp\\*"], FAIL, "Temp"),
+    (["dossier\tC:\\Users\\clem\\AppData\\Local\\Medal"], WARN, "Medal"),
+    (["dossier\t%TEMP%"], FAIL, "%TEMP%"),
+    (["processus\tpowershell.exe"], FAIL, "powershell.exe"),
+])
+def test_defender_exclusions(lines, expected, shown):
+    status, evidence = windows.judge_exclusions("\n".join(["#exclusions", *lines]))
+    assert status == expected and shown in evidence
+
+
+def test_defender_exclusions_separate_dangerous_from_ordinary():
+    status, evidence = windows.judge_exclusions("#exclusions\nextension\texe\ndossier\tD:\\build")
+    assert status == FAIL
+    assert evidence.index("extension exe") < evidence.index("Autres exclusions") < evidence.index("D:\\build")
+
+
+def test_defender_exclusions_hidden_without_admin():
+    # Defender rend cette phrase comme si c'était une exclusion : ne pas la compter.
+    out = "#exclusions\ndossier\tN/A: Must be an administrator to view exclusions"
+    assert windows.judge_exclusions(out)[0] == SKIP
+    assert windows.judge_exclusions("")[0] == SKIP
