@@ -119,7 +119,7 @@ def _by_program(ports: list[tuple[str, int]], listeners: Listeners, limit: int =
 def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tuple[str, int]] = frozenset(),
                     note: str = "", routine: Callable[[str, int, str], bool] | None = None,
                     hint: str = "", low_priority: set[tuple[str, int]] = frozenset(),
-                    low_note: str = "") -> Verdict:
+                    low_note: str = "", exposure: Callable[[tuple[str, int]], str | None] | None = None) -> Verdict:
     """Juge les ports ouverts au réseau (hors boucle locale).
 
     `listeners` associe (proto, port) au programme qui écoute (ou "" s'il est inconnu).
@@ -128,6 +128,9 @@ def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tup
     `hint` s'ajoute quand des programmes n'ont pas pu être identifiés (droits).
     `low_priority` : ports inhabituels dont l'exposition est réduite (par exemple une
     inscription http.sys limitée à localhost). Ils restent listés, à part, avec `low_note`.
+    `exposure(port)` : ce qu'en dit le pare-feu (module firewall). Un port bloqué n'est plus
+    « à examiner » ; un service à risque bloqué baisse d'un cran, car il suffit d'une règle
+    ajoutée par erreur pour l'exposer. Sans réponse (None), rien ne change.
     """
     if not isinstance(listeners, dict):
         listeners = dict.fromkeys(listeners, "")
@@ -135,31 +138,44 @@ def judge_listeners(listeners: Listeners | set[tuple[str, int]], ignore: set[tup
     if not ports:
         return PASS, "Aucun service en écoute sur le réseau" + note
 
-    cleartext = [p for p in ports if p in CLEARTEXT_PORTS]
-    sensitive = [p for p in ports if p in SENSITIVE_PORTS]
+    reach = {p: exposure(p) if exposure else None for p in ports}
+    cleartext = [p for p in ports if p in CLEARTEXT_PORTS and reach[p] != ""]
+    sensitive = [p for p in ports if p in SENSITIVE_PORTS and reach[p] != ""]
+    shielded = [p for p in ports if (p in CLEARTEXT_PORTS or p in SENSITIVE_PORTS) and reach[p] == ""]
     usual = [p for p in ports if p not in CLEARTEXT_PORTS and p not in SENSITIVE_PORTS
              and (p in DISCOVERY_PORTS or (routine is not None and routine(p[0], p[1], listeners.get(p, ""))))]
     unusual_all = [p for p in ports if p not in CLEARTEXT_PORTS and p not in SENSITIVE_PORTS and p not in usual]
+    blocked = shielded + [p for p in unusual_all if reach[p] == ""]
+    unusual_all = [p for p in unusual_all if reach[p] != ""]
     unusual = [p for p in unusual_all if p not in low_priority]
     low = [p for p in unusual_all if p in low_priority]
 
     inventory = f"{len(ports)} port(s) ouvert(s) au réseau" + note
     if usual:
         inventory += f", dont {len(usual)} habituel(s) du système (découverte réseau, RPC, ports dynamiques)"
-    if any(not listeners.get(p) for p in cleartext + sensitive + unusual_all) and hint:
+    if any(not listeners.get(p) for p in cleartext + sensitive + unusual_all + blocked) and hint:
         inventory += f". {hint}"
-    to_review = f"{REVIEW_MARK} : {_by_program(unusual, listeners)}. " if unusual else ""
+    to_review = ""
+    for why in sorted({reach[p] or "" for p in unusual}, reverse=True):   # joignables d'abord, inconnus ensuite
+        label = f"{REVIEW_MARK}, joignable à travers le pare-feu ({why})" if why else REVIEW_MARK
+        to_review += f"{label} : {_by_program([p for p in unusual if (reach[p] or '') == why], listeners)}. "
     if low:
         detail = f" ({low_note})" if low_note else ""
         to_review += f"{REVIEW_MARK}, faible priorité{detail} : {_by_program(low, listeners)}. "
+
+    if blocked:
+        to_review += f"Bloqué par le pare-feu : {_by_program(blocked, listeners)}. "
 
     if cleartext:
         return FAIL, (f"Service en clair ou sans authentification : {_by_program(cleartext, listeners)}. "
                       f"{to_review}{inventory}")
     if sensitive:
         return WARN, f"Service sensible exposé : {_by_program(sensitive, listeners)}. {to_review}{inventory}"
-    if unusual_all:
-        return PASS, f"Aucun service à risque connu. {to_review}{inventory}"
+    if any(p in CLEARTEXT_PORTS for p in shielded):
+        return WARN, ("Service en clair ou sans authentification, protégé seulement par le pare-feu. "
+                      f"{to_review}{inventory}")
+    if unusual_all or blocked:
+        return PASS, f"Aucun service à risque {'exposé' if shielded else 'connu'}. {to_review}{inventory}"
     return PASS, f"Aucun service à risque connu, rien d'inhabituel. {inventory}"
 
 

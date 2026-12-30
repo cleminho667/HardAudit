@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 0.9.0
+
+- **Ports croisés avec le pare-feu** (WIN-NET-06, NET-05) : chaque port inhabituel est
+  annoncé « joignable à travers le pare-feu » (avec les types de réseau concernés) ou
+  « bloqué par le pare-feu ». Sous Windows, les règles d'entrée sont lues en entier
+  (programme, service, port, profil, blocages) ; sous Linux, celles d'ufw.
+- Un service à risque que le pare-feu bloque baisse d'un cran : Telnet ou FTP passe
+  d'échec à « à surveiller », un Bureau à distance bloqué n'est plus un écart.
+- Règles illisibles, programme non identifié ou autre pare-feu Linux : le port est jugé
+  comme avant, comme s'il était exposé.
+
 ## 0.8.0
 
 - **Logiciels pas à jour** (WIN-PATCH-03, PATCH-02), seulement avec `--logiciels` car

@@ -16,6 +16,7 @@ from typing import Callable
 from . import software
 from .common import describe_program, judge_inactive, judge_listeners, split_command_line
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
+from .firewall import WINDOWS_PS, Owner, WindowsFirewall
 from .persistence import (SERVICES_PS, STARTUP_PS, TASKS_PS, judge_services_windows, judge_startup_windows,
                           judge_tasks_windows)
 
@@ -343,13 +344,31 @@ def parse_listeners_win(out: str) -> dict[tuple[str, int], str] | None:
     return None if parsed is None else parsed[0]
 
 
+def _port_owners(sections: dict[str, list[str]]) -> dict[tuple[str, int], list[Owner]]:
+    """(proto, port) -> processus qui le tiennent, avec le chemin complet que citent les règles du pare-feu."""
+    paths = {pid: path.strip() for pid, sep, path in (line.partition("\t") for line in sections.get("chemins", [])) if sep}
+    owners: dict[tuple[str, int], list[Owner]] = {}
+    for line in sections.get("ports", []):
+        r = line.strip().split(";", 5)
+        if len(r) < 2 or not r[1].isdigit():
+            continue
+        pid = r[2] if len(r) > 2 else ""
+        services = tuple(r[4].split(",")) if len(r) > 4 and r[4] else ()
+        owners.setdefault((r[0].lower(), int(r[1])), []).append(
+            Owner("System" if pid == "4" else paths.get(pid, ""), services))
+    return owners
+
+
 def judge_listeners_win(out: str) -> Verdict:
     parsed = _parse_listeners(out)
     if parsed is None:
         return SKIP, "Liste des ports en écoute illisible"
     listeners, local_only = parsed
+    sections = _sections(out)
+    fw, owners = WindowsFirewall.parse(sections), _port_owners(sections)
     return judge_listeners(listeners, ignore=_WINDOWS_BASE_PORTS, note=" (hors socle Windows 135/139/445)",
                            routine=_usual_windows_port,
+                           exposure=(lambda p: fw.exposure(p, owners.get(p, []))) if fw else None,
                            hint="Lancer en administrateur pour identifier tous les programmes.",
                            low_priority=local_only,
                            low_note="inscription http.sys limitée à localhost : filtrée sur le nom demandé, "
@@ -411,6 +430,10 @@ _LISTENERS_PS = (
     "| ForEach-Object { 'tcp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }; "
     "Get-NetUDPEndpoint -ErrorAction Stop | Where-Object { $_.LocalAddress -notmatch '^(127\\.|::1$)' } "
     "| ForEach-Object { 'udp;' + $_.LocalPort + ';' + (Who $_.OwningProcess) }; "
+    # Chemin complet des programmes, que citent les règles du pare-feu.
+    "'#chemins'; $procs.Values | Where-Object { $_.ExecutablePath } "
+    "| ForEach-Object { [string]$_.ProcessId + [string][char]9 + $_.ExecutablePath }; "
+    + WINDOWS_PS +
     # Ports tenus par System (PID 4) : quels programmes ont inscrit quelles adresses auprès de http.sys.
     # La dernière ligne est une simple chaîne, pour que l'échec éventuel de netsh ne fasse pas
     # échouer tout le contrôle.

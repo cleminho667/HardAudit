@@ -22,6 +22,7 @@ from typing import Callable
 from . import software
 from .common import describe_program, judge_inactive, judge_listeners
 from .core import FAIL, PASS, SKIP, WARN, Check, Spec, Verdict
+from .firewall import UfwFirewall
 from .persistence import scheduled_linux, startup_linux
 
 # --------------------------------------------------------------------------
@@ -334,7 +335,9 @@ def listening_services(root: Path) -> Verdict:
     listeners = network_listeners(root)
     if listeners is None:
         return SKIP, "/proc/net illisible (système non démarré ou disque monté ailleurs)"
+    ufw = UfwFirewall.read(root)
     return judge_listeners(listeners, routine=_usual_linux_port,
+                           exposure=(lambda p: ufw.exposure(p, listeners.get(p, ""))) if ufw else None,
                            hint="Lancer avec sudo pour identifier tous les programmes.")
 
 

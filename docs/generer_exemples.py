@@ -104,6 +104,10 @@ WINDOWS_PORTS = "\n".join(
      "udp;500;3300;svchost.exe;IKEEXT;", "udp;4500;3300;svchost.exe;IKEEXT;",
      "tcp;12665;4;System;;"]
     + [f"udp;{50000 + 7 * i};5000;msedge.exe;;C:\\Program Files\\msedge.exe --type=utility" for i in range(18)]
+    # Pare-feu : Python a reçu son autorisation sur les réseaux privés, le reste est bloqué par défaut
+    + ["#chemins", "4242\tC:\\Users\\demo\\AppData\\Local\\Programs\\Python\\Python312\\pythonw.exe",
+       "#profils", "1\tTrue\t0\tFalse", "2\tTrue\t0\tFalse", "4\tTrue\t0\tFalse",
+       "#regles", "1\t6\t*\tC:\\Users\\demo\\AppData\\Local\\Programs\\Python\\Python312\\pythonw.exe\t\t2"]
     # Port tenu par System : Medal l'a inscrit auprès de http.sys, pour localhost seulement
     + ["#httpsys", "Request queue name: Request queue is unnamed.", "    Processes:",
        r"        ID: 4560, image: C:\Users\demo\AppData\Local\Medal\MedalEncoder.exe",

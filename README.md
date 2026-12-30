@@ -202,7 +202,8 @@ derrière chaque port, et ne détaillent que les ports inhabituels :
 
 ```
 [ OK ] WIN-NET-06  Aucun service à risque en écoute sur le réseau
-         constat  : Aucun service à risque connu. À examiner : pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp.
+         constat  : Aucun service à risque connu. À examiner, joignable à travers le pare-feu (réseau privé) :
+                    pythonw.exe (serveur.py) sur 8080/tcp, 8443/tcp.
                     35 port(s) ouvert(s) au réseau (hors socle Windows 135/139/445), dont 33 habituel(s) du système
 ```
 
@@ -213,6 +214,12 @@ servicestate`), une inscription limitée à localhost étant classée « faible
 priorité ». Les ports habituels
 (découverte réseau, ports RPC dynamiques de Windows, ports UDP dynamiques) sont
 comptés sans être listés.
+
+Depuis la 0.9.0, chaque port est **croisé avec le pare-feu** : un programme qui écoute
+derrière un pare-feu fermé n'est plus « à examiner », il est listé comme bloqué. Un
+service à risque bloqué baisse d'un cran au lieu de disparaître, parce qu'une seule règle
+ajoutée par erreur suffit à l'exposer. Le constat dit aussi sur quels réseaux un port est
+joignable (domaine, privé, public). Sous Linux, seul ufw est lu.
 
 Depuis la 0.6.0, cinq contrôles cherchent ce qui **se relance tout seul**, là où
 un logiciel malveillant s'installe pour survivre au redémarrage :
@@ -246,11 +253,12 @@ hardaudit/
   windows.py   contrôles Windows : une question PowerShell + une interprétation
   report.py    rendus terminal, Markdown, JSON, HTML, SARIF et guide des contrôles
   persistence.py  contrôles de persistance (démarrage, tâches planifiées, services, cron, systemd)
+  firewall.py  un port est-il joignable à travers le pare-feu (Windows, ufw)
   software.py  logiciels pas à jour et catalogue CISA KEV (réseau, sur demande)
   history.py   historique des audits et évolution du score
   remediation.py  script de correction (PowerShell ou shell), jamais exécuté par l'outil
   cli.py       ligne de commande
-tests/         264 tests
+tests/         291 tests
 ```
 
 Trois choix de conception :
@@ -294,9 +302,9 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 - Avec un antivirus tiers, les contrôles Defender sont marqués non vérifiables.
 - Le contrôle de verrouillage de session ne voit que la stratégie, pas le
   réglage de l'écran de veille.
-- Un port en écoute n'est pas forcément joignable : le pare-feu peut le bloquer.
-  Les contrôles de services en écoute signalent ce qui est ouvert côté système,
-  le pare-feu est vérifié à part.
+- Pare-feu : seules les règles locales sont lues, pas celles d'une stratégie de groupe ni
+  celles d'un pare-feu tiers. Sous Linux, firewalld et nftables ne sont pas interprétés :
+  leurs ports sont jugés comme s'ils étaient exposés. Le pare-feu de la box n'est pas vu.
 - Sous Windows, les ports du socle (135, 139, 445) ne sont pas signalés par
   WIN-NET-06 : ils sont présents sur tout PC et couverts par WIN-NET-02 et WIN-NET-07.
 - Programme derrière un port : sans droits administrateur (Windows) ou sudo
@@ -332,7 +340,7 @@ La CI GitHub Actions lance les tests sur Ubuntu et Windows, en Python 3.10 et 3.
 ## Pistes
 
 - Profil choisi automatiquement (machine membre d'un domaine ou non, édition Server).
-- Signaler les ports inhabituels qui sont aussi autorisés par une règle du pare-feu.
+- Lire aussi les règles de firewalld et nftables.
 
 ## Licence
 
